@@ -209,23 +209,37 @@ export default function BotApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
 
-  /** Нативные плагины Capacitor. На странице, загруженной по server.url, объект
-   *  Capacitor есть, но плагины надо зарегистрировать вызовом registerPlugin. */
+  /** Нативные плагины Capacitor. Страница открыта с сайта (server.url), а не из
+   *  пакета приложения, поэтому @capacitor/core здесь нет. Мост даёт только
+   *  Capacitor.nativePromise(плагин, метод, параметры) — через него и вызываем. */
   const nativeVoice = () => {
     const Cap = (window as any).Capacitor;
-    if (!Cap || !(Cap.isNativePlatform?.() || Cap.Plugins)) return { NSR: null as any, TTS: null as any };
-    const reg = (name: string) => {
-      try {
-        if (Cap.Plugins?.[name]) return Cap.Plugins[name];
-        if (Cap.registerPlugin) return Cap.registerPlugin(name);
-      } catch { /* ниже вернём null */ }
-      return null;
+    const native = !!Cap && (
+      Cap.isNativePlatform?.() === true
+      || Cap.getPlatform?.() === 'android'
+      || Cap.getPlatform?.() === 'ios'
+    );
+    if (!native) return { NSR: null as any, TTS: null as any };
+    const plugin = (name: string) => {
+      if (Cap.Plugins?.[name]) return Cap.Plugins[name];
+      const call = (method: string, options?: any) => {
+        if (typeof Cap.nativePromise === 'function') {
+          return Promise.resolve(Cap.nativePromise(name, method, options || {}));
+        }
+        return Promise.reject(new Error('нативный мост ещё не готов'));
+      };
+      return {
+        start: (o?: any) => call('start', o),
+        stop: () => call('stop'),
+        available: () => call('available'),
+        checkPermissions: () => call('checkPermissions'),
+        requestPermissions: () => call('requestPermissions'),
+        removeAllListeners: () => Promise.resolve(),
+        speak: (o?: any) => call('speak', o),
+        openInstall: () => call('openInstall'),
+      };
     };
-    const NSR = reg('SpeechRecognition');
-    const TTS = reg('TextToSpeech');
-    // В браузере registerPlugin создаёт пустую обёртку без нативной части — проверяем платформу.
-    const native = !!(Cap.isNativePlatform?.() || Cap.getPlatform?.() === 'android' || Cap.getPlatform?.() === 'ios');
-    return native ? { NSR, TTS } : { NSR: null as any, TTS: null as any };
+    return { NSR: plugin('SpeechRecognition'), TTS: plugin('TextToSpeech') };
   };
 
   const voiceFail = (msg: string) => {
@@ -236,7 +250,7 @@ export default function BotApp() {
   const speakWeb = (text: string) => {
     try {
       if (!('speechSynthesis' in window)) {
-        setVoiceError('Озвучка не поддерживается на этом устройстве.');
+        setVoiceError('В этом браузере нет озвучки. Откройте чат в Chrome, Яндекс Браузере или в приложении «ИнтеллектПро Бот».');
         setVoiceState('idle');
         return;
       }
@@ -255,14 +269,33 @@ export default function BotApp() {
 
   const speak = (text: string) => {
     const { TTS } = nativeVoice();
-    if (TTS) {
-      setVoiceState('speaking');
-      Promise.resolve(TTS.speak({ text, lang: 'ru-RU', rate: 1.0, pitch: 1.0, volume: 1.0 }))
-        .then(() => setVoiceState('idle'))
-        .catch(() => { setVoiceError('Системная озвучка не сработала.'); speakWeb(text); });
-      return;
-    }
-    speakWeb(text);
+    if (!TTS) { speakWeb(text); return; }
+    setVoiceState('speaking');
+    const run = (lang: string) => Promise.resolve(TTS.speak({ text, lang, rate: 1.0, pitch: 1.0, volume: 1.0 }));
+    const onFail = (e: any) => {
+      const m = String(e?.message || e || '');
+      if (/not supported/i.test(m)) {
+        setVoiceState('idle');
+        setVoiceError('На телефоне не установлен русский голос. Включите «Синтез речи» (Google TTS) и русский язык в настройках телефона.');
+        return;
+      }
+      if (/not yet initialized|not available/i.test(m)) {
+        // движок озвучки запускается с задержкой — пробуем ещё раз
+        setTimeout(() => {
+          run('ru-RU').then(() => setVoiceState('idle')).catch(() => {
+            setVoiceState('idle');
+            setVoiceError('Системная озвучка не запустилась. Включите «Синтез речи» (Google TTS) в настройках телефона.');
+          });
+        }, 1200);
+        return;
+      }
+      setVoiceState('idle');
+      setVoiceError('Системная озвучка не сработала: ' + (m || 'неизвестная ошибка'));
+    };
+    run('ru-RU')
+      .catch((e: any) => (/not supported/i.test(String(e?.message || e)) ? run('ru') : Promise.reject(e)))
+      .then(() => setVoiceState('idle'))
+      .catch(onFail);
   };
 
   const startListening = async () => {
