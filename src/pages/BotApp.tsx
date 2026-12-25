@@ -88,6 +88,9 @@ export default function BotApp() {
   const [voiceState, setVoiceState] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle');
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceError, setVoiceError] = useState('');
+  const [voiceReply, setVoiceReply] = useState('');
+  const lastHeardRef = useRef('');
+  const finalSentRef = useRef(false);
   const recognitionRef = useRef<any>(null);
   const installEvent = useRef<{ prompt: () => Promise<void> } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -230,30 +233,44 @@ export default function BotApp() {
     setVoiceState('idle');
   };
 
+  const speakWeb = (text: string) => {
+    try {
+      if (!('speechSynthesis' in window)) {
+        setVoiceError('Озвучка не поддерживается на этом устройстве.');
+        setVoiceState('idle');
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ru-RU';
+      u.volume = 1;
+      u.onstart = () => setVoiceState('speaking');
+      u.onend = () => setVoiceState('idle');
+      u.onerror = () => setVoiceState('idle');
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    } catch {
+      setVoiceState('idle');
+    }
+  };
+
   const speak = (text: string) => {
     const { TTS } = nativeVoice();
     if (TTS) {
       setVoiceState('speaking');
       Promise.resolve(TTS.speak({ text, lang: 'ru-RU', rate: 1.0, pitch: 1.0, volume: 1.0 }))
         .then(() => setVoiceState('idle'))
-        .catch(() => setVoiceState('idle'));
+        .catch(() => { setVoiceError('Системная озвучка не сработала.'); speakWeb(text); });
       return;
     }
-    try {
-      if (!('speechSynthesis' in window)) { setVoiceState('idle'); return; }
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'ru-RU';
-      u.onstart = () => setVoiceState('speaking');
-      u.onend = () => setVoiceState('idle');
-      u.onerror = () => setVoiceState('idle');
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(u);
-    } catch { setVoiceState('idle'); }
+    speakWeb(text);
   };
 
   const startListening = async () => {
     setVoiceError('');
     setVoiceTranscript('');
+    setVoiceReply('');
+    lastHeardRef.current = '';
+    finalSentRef.current = false;
     const { NSR } = nativeVoice();
     if (NSR) {
       setVoiceState('listening');
@@ -275,6 +292,8 @@ export default function BotApp() {
         const res = await NSR.start({ language: 'ru-RU', maxResults: 1, partialResults: false, popup: true, prompt: 'Скажите сообщение' });
         const text = String(res?.matches?.[0] || '').trim();
         if (text) {
+          finalSentRef.current = true;
+          lastHeardRef.current = text;
           setVoiceTranscript(text);
           setVoiceState('thinking');
           send(text);
@@ -316,8 +335,10 @@ export default function BotApp() {
         if (e.results[i].isFinal) final += t;
         else interim += t;
       }
-      setVoiceTranscript(final || interim);
-      if (final) {
+      lastHeardRef.current = (final || interim).trim();
+      setVoiceTranscript(lastHeardRef.current);
+      if (final && !finalSentRef.current) {
+        finalSentRef.current = true;
         try { rec.stop(); } catch { /* noop */ }
         setVoiceState('thinking');
         send(final.trim());
@@ -337,6 +358,13 @@ export default function BotApp() {
     };
     rec.onend = () => {
       setVoiceState(prev => (prev === 'listening' ? 'idle' : prev));
+      // Браузер иногда не присылает финальный результат — отправляем то, что услышали.
+      const heard = lastHeardRef.current.trim();
+      if (!finalSentRef.current && heard) {
+        finalSentRef.current = true;
+        setVoiceState('thinking');
+        send(heard);
+      }
     };
     recognitionRef.current = rec;
     try {
@@ -573,26 +601,28 @@ export default function BotApp() {
         setAttachments(atts);
         setInput(msg);
         setMessages(prev => prev.slice(0, -1));
-        if (voiceMode) setVoiceState('idle');
+        if (voiceMode) { setVoiceReply('Этот бот защищён паролем. Введите пароль в чате и повторите.'); setVoiceState('idle'); }
         return;
       }
       if (data.reply || data.file) {
         setMessages(prev => [...prev, { role: 'bot', text: data.reply || '', file: data.file }]);
+        if (data.reply) setVoiceReply(cleanMd(String(data.reply)));
+        else setVoiceReply(data.file ? `Файл: ${data.file.name}` : '');
         if (voiceMode && data.reply) speak(String(data.reply));
         else if (voiceMode) setVoiceState('idle');
       } else if (data.error) {
         setMessages(prev => [...prev, { role: 'bot', text: `Ошибка: ${data.error}` }]);
-        if (voiceMode) setVoiceState('idle');
+        if (voiceMode) { setVoiceReply(`Ошибка: ${data.error}`); setVoiceState('idle'); }
       } else if (!res.ok) {
         setMessages(prev => [...prev, { role: 'bot', text: `Ошибка сервера (${res.status}). Попробуйте ещё раз.` }]);
-        if (voiceMode) setVoiceState('idle');
+        if (voiceMode) { setVoiceReply(`Ошибка сервера (${res.status}). Попробуйте ещё раз.`); setVoiceState('idle'); }
       } else {
         setMessages(prev => [...prev, { role: 'bot', text: 'Бот не ответил. Попробуйте ещё раз.' }]);
-        if (voiceMode) setVoiceState('idle');
+        if (voiceMode) { setVoiceReply('Бот не ответил. Попробуйте ещё раз.'); setVoiceState('idle'); }
       }
     } catch {
       setMessages(prev => [...prev, { role: 'bot', text: 'Нет связи с сервером. Попробуйте позже.' }]);
-      if (voiceMode) setVoiceState('idle');
+      if (voiceMode) { setVoiceReply('Нет связи с сервером. Попробуйте позже.'); setVoiceState('idle'); }
     } finally {
       setSending(false);
     }
@@ -857,6 +887,11 @@ export default function BotApp() {
             {voiceState === 'listening' ? 'Слушаю…' : voiceState === 'thinking' ? 'Думаю…' : voiceState === 'speaking' ? 'Говорю…' : 'Нажмите «Слушать»'}
           </p>
           {voiceTranscript && <p className="text-base text-foreground max-w-xs text-center px-4">{voiceTranscript}</p>}
+          {voiceReply && (
+            <div className="mt-3 w-full max-w-sm max-h-40 overflow-y-auto rounded-2xl bg-secondary px-4 py-3 text-sm text-foreground whitespace-pre-wrap">
+              {voiceReply}
+            </div>
+          )}
           {voiceError && <p className="text-sm text-red-500 max-w-xs text-center px-4 mt-2">{voiceError}</p>}
           <div className="flex gap-3 mt-6">
             <Button onClick={() => { void startListening(); }} disabled={voiceState !== 'idle'}>
