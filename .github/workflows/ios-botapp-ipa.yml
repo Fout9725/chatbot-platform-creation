@@ -30,6 +30,14 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Ensure CocoaPods
+        working-directory: .
+        run: |
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+          pod --version
+
       - name: Install npm dependencies
         run: npm install --no-audit --no-fund
 
@@ -37,17 +45,21 @@ jobs:
         run: |
           if [ ! -d ios ]; then npx cap add ios; fi
 
-      - name: Patch Info.plist (microphone) + sync
+      - name: Patch Info.plist (microphone)
         run: |
+          set -x
           PLIST=ios/App/App/Info.plist
-          PB=/usr/libexec/PlistBuddy
-          $PB -c "Delete :NSMicrophoneUsageDescription" "$PLIST" 2>/dev/null || true
-          $PB -c "Add :NSMicrophoneUsageDescription string 'Микрофон нужен для голосового режима'" "$PLIST"
-          $PB -c "Delete :NSSpeechRecognitionUsageDescription" "$PLIST" 2>/dev/null || true
-          $PB -c "Add :NSSpeechRecognitionUsageDescription string 'Распознавание речи для голосового режима'" "$PLIST"
-          npx cap sync ios
+          ls -la ios/App/App/
+          /usr/libexec/PlistBuddy -c "Delete :NSMicrophoneUsageDescription" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Микрофон нужен для голосового режима'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSSpeechRecognitionUsageDescription" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'Распознавание речи для голосового режима'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$PLIST"
 
-      - name: Install CocoaPods
+      - name: Capacitor sync iOS
+        run: npx cap sync ios
+
+      - name: Install CocoaPods deps
         working-directory: bot-app-shell/ios/App
         run: pod install --repo-update
 
