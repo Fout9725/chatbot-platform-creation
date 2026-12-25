@@ -87,6 +87,7 @@ export default function BotApp() {
   const [voiceMode, setVoiceMode] = useState(false);
   const [voiceState, setVoiceState] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle');
   const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [voiceError, setVoiceError] = useState('');
   const recognitionRef = useRef<any>(null);
   const installEvent = useRef<{ prompt: () => Promise<void> } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -120,6 +121,14 @@ export default function BotApp() {
       localStorage.setItem('ipb_recent', JSON.stringify(list.slice(0, 8)));
     } catch { /* localStorage может быть недоступен */ }
   }, [botId, botToken]);
+
+  // Недавние боты для стартового экрана (когда в ссылке нет ID бота).
+  useEffect(() => {
+    const list = readRecent();
+    setRecentBots(list);
+    if (list.length && !botId) void loadRecentNames(list);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const startNewSession = () => {
     // сохранить текущую сессию перед сбросом
@@ -197,17 +206,41 @@ export default function BotApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
 
-  const speak = (text: string) => {
+  /** Нативные плагины Capacitor. На странице, загруженной по server.url, объект
+   *  Capacitor есть, но плагины надо зарегистрировать вызовом registerPlugin. */
+  const nativeVoice = () => {
     const Cap = (window as any).Capacitor;
-    const TTS = Cap?.Plugins?.TextToSpeech;
+    if (!Cap || !(Cap.isNativePlatform?.() || Cap.Plugins)) return { NSR: null as any, TTS: null as any };
+    const reg = (name: string) => {
+      try {
+        if (Cap.Plugins?.[name]) return Cap.Plugins[name];
+        if (Cap.registerPlugin) return Cap.registerPlugin(name);
+      } catch { /* ниже вернём null */ }
+      return null;
+    };
+    const NSR = reg('SpeechRecognition');
+    const TTS = reg('TextToSpeech');
+    // В браузере registerPlugin создаёт пустую обёртку без нативной части — проверяем платформу.
+    const native = !!(Cap.isNativePlatform?.() || Cap.getPlatform?.() === 'android' || Cap.getPlatform?.() === 'ios');
+    return native ? { NSR, TTS } : { NSR: null as any, TTS: null as any };
+  };
+
+  const voiceFail = (msg: string) => {
+    setVoiceError(msg);
+    setVoiceState('idle');
+  };
+
+  const speak = (text: string) => {
+    const { TTS } = nativeVoice();
     if (TTS) {
       setVoiceState('speaking');
-      TTS.speak({ text, lang: 'ru-RU', rate: 1.0, pitch: 1.0, volume: 1.0 })
+      Promise.resolve(TTS.speak({ text, lang: 'ru-RU', rate: 1.0, pitch: 1.0, volume: 1.0 }))
         .then(() => setVoiceState('idle'))
         .catch(() => setVoiceState('idle'));
       return;
     }
     try {
+      if (!('speechSynthesis' in window)) { setVoiceState('idle'); return; }
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'ru-RU';
       u.onstart = () => setVoiceState('speaking');
@@ -218,34 +251,63 @@ export default function BotApp() {
     } catch { setVoiceState('idle'); }
   };
 
-  const startListening = () => {
-    const Cap = (window as any).Capacitor;
-    const NSR = Cap?.Plugins?.SpeechRecognition;
+  const startListening = async () => {
+    setVoiceError('');
+    setVoiceTranscript('');
+    const { NSR } = nativeVoice();
     if (NSR) {
       setVoiceState('listening');
-      setVoiceTranscript('');
-      try { NSR.removeAllListeners?.(); } catch { /* noop */ }
-      NSR.addListener?.('partialResults', (e: any) => {
-        const t = (e?.matches?.[0] || e?.value || '').toString();
-        if (t) setVoiceTranscript(t);
-      });
-      NSR.start({ language: 'ru-RU', maxResults: 1, partialResults: true, popup: false })
-        .then((r: any) => {
-          const text = String(r?.matches?.[0] || r?.value || '').trim();
-          if (text) setVoiceTranscript(text);
-          if (text) { setVoiceState('thinking'); send(text); }
-          else setVoiceState('idle');
-        })
-        .catch(() => setVoiceState('idle'));
+      try {
+        try { await NSR.removeAllListeners?.(); } catch { /* noop */ }
+        let perm = await NSR.checkPermissions?.();
+        if (perm && perm.speechRecognition !== 'granted') perm = await NSR.requestPermissions?.();
+        if (perm && perm.speechRecognition !== 'granted') {
+          voiceFail('Нет доступа к микрофону. Разрешите микрофон в настройках телефона для этого приложения.');
+          return;
+        }
+        try {
+          const av = await NSR.available?.();
+          if (av && av.available === false) {
+            voiceFail('На устройстве не включено распознавание речи. Включите Google-распознавание (Android) или «Диктовку» (iPhone).');
+            return;
+          }
+        } catch { /* проверка необязательна */ }
+        const res = await NSR.start({ language: 'ru-RU', maxResults: 1, partialResults: false, popup: true, prompt: 'Скажите сообщение' });
+        const text = String(res?.matches?.[0] || '').trim();
+        if (text) {
+          setVoiceTranscript(text);
+          setVoiceState('thinking');
+          send(text);
+        } else {
+          voiceFail('Ничего не расслышал. Нажмите «Слушать» ещё раз.');
+        }
+      } catch (e: any) {
+        const m = String(e?.message || e || '');
+        voiceFail('Не удалось распознать речь: ' + (m || 'неизвестная ошибка'));
+      }
       return;
     }
+
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { alert('Распознавание речи не поддерживается в этом браузере (нужен Chrome).'); return; }
+    if (!SR) {
+      voiceFail('Этот браузер не умеет распознавать речь. Откройте чат в Chrome, Яндекс Браузере или в мобильном приложении.');
+      return;
+    }
+    setVoiceState('listening');
+    // Явный запрос микрофона: браузер покажет окно разрешения.
+    try {
+      const stream = await navigator.mediaDevices?.getUserMedia?.({ audio: true });
+      stream?.getTracks?.().forEach(t => t.stop());
+    } catch {
+      voiceFail('Нет доступа к микрофону. Разрешите микрофон в браузере и нажмите «Слушать» снова.');
+      return;
+    }
+
     const rec = new SR();
     rec.lang = 'ru-RU';
     rec.interimResults = true;
     rec.continuous = false;
-    rec.onstart = () => { setVoiceState('listening'); setVoiceTranscript(''); };
+    rec.onstart = () => { setVoiceState('listening'); };
     rec.onresult = (e: any) => {
       let final = '';
       let interim = '';
@@ -256,32 +318,48 @@ export default function BotApp() {
       }
       setVoiceTranscript(final || interim);
       if (final) {
-        rec.stop();
+        try { rec.stop(); } catch { /* noop */ }
         setVoiceState('thinking');
         send(final.trim());
       }
     };
-    rec.onerror = () => setVoiceState('idle');
-    rec.onend = () => { if (voiceState === 'listening') setVoiceState('idle'); };
+    rec.onerror = (e: any) => {
+      const code = String(e?.error || '');
+      const map: Record<string, string> = {
+        'not-allowed': 'Нет доступа к микрофону. Разрешите микрофон в браузере.',
+        'service-not-allowed': 'Браузер запретил сервис распознавания речи.',
+        'network': 'Сервис распознавания речи недоступен. Проверьте интернет или откройте приложение.',
+        'no-speech': 'Ничего не расслышал. Нажмите «Слушать» ещё раз.',
+        'audio-capture': 'Микрофон не найден.',
+        'aborted': 'Слушание остановлено.',
+      };
+      voiceFail(map[code] || ('Ошибка распознавания: ' + (code || 'неизвестно')));
+    };
+    rec.onend = () => {
+      setVoiceState(prev => (prev === 'listening' ? 'idle' : prev));
+    };
     recognitionRef.current = rec;
-    try { rec.start(); } catch { setVoiceState('idle'); }
+    try {
+      rec.start();
+    } catch (e: any) {
+      voiceFail('Не удалось запустить распознавание: ' + String(e?.message || e || ''));
+    }
   };
 
   const stopVoice = () => {
-    const Cap = (window as any).Capacitor;
-    const NSR = Cap?.Plugins?.SpeechRecognition;
-    const TTS = Cap?.Plugins?.TextToSpeech;
+    const { NSR, TTS } = nativeVoice();
     try { NSR?.stop?.(); } catch { /* noop */ }
-    try { recognitionRef.current?.stop(); } catch { /* noop */ }
+    try { recognitionRef.current?.abort?.(); } catch { /* noop */ }
     try { TTS?.stop?.(); } catch { /* noop */ }
-    try { window.speechSynthesis.cancel(); } catch { /* noop */ }
+    try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
     setVoiceState('idle');
     setVoiceTranscript('');
+    setVoiceError('');
   };
 
   const toggleVoice = () => {
     if (voiceMode) { stopVoice(); setVoiceMode(false); }
-    else { setVoiceMode(true); }
+    else { setVoiceMode(true); setVoiceError(''); }
   };
 
   const goBack = () => {
@@ -495,6 +573,7 @@ export default function BotApp() {
         setAttachments(atts);
         setInput(msg);
         setMessages(prev => prev.slice(0, -1));
+        if (voiceMode) setVoiceState('idle');
         return;
       }
       if (data.reply || data.file) {
@@ -503,10 +582,13 @@ export default function BotApp() {
         else if (voiceMode) setVoiceState('idle');
       } else if (data.error) {
         setMessages(prev => [...prev, { role: 'bot', text: `Ошибка: ${data.error}` }]);
+        if (voiceMode) setVoiceState('idle');
       } else if (!res.ok) {
         setMessages(prev => [...prev, { role: 'bot', text: `Ошибка сервера (${res.status}). Попробуйте ещё раз.` }]);
+        if (voiceMode) setVoiceState('idle');
       } else {
         setMessages(prev => [...prev, { role: 'bot', text: 'Бот не ответил. Попробуйте ещё раз.' }]);
+        if (voiceMode) setVoiceState('idle');
       }
     } catch {
       setMessages(prev => [...prev, { role: 'bot', text: 'Нет связи с сервером. Попробуйте позже.' }]);
@@ -523,6 +605,53 @@ export default function BotApp() {
     const pending = input.trim();
     if (pending || attachments.length) send(pending);
   };
+
+  // Экран выбора бота: приложение открывается по адресу /bot-app без ID бота.
+  if (!botId) {
+    return (
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-background p-4">
+        <div className="w-full max-w-sm space-y-3">
+          <div className="text-center space-y-1">
+            <Icon name="Bot" size={40} className="mx-auto text-primary" />
+            <h1 className="text-lg font-semibold">ИнтеллектПро Бот</h1>
+            <p className="text-xs text-muted-foreground">
+              Вставьте ссылку на бота или его ID — например intellect-pro.online/bot-app/42 или просто 42
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Input
+              value={botQuery}
+              onChange={e => setBotQuery(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && openBot(botQuery)}
+              placeholder="Ссылка или ID бота"
+              className="flex-1"
+            />
+            <Button onClick={() => openBot(botQuery)} disabled={!botQuery.trim()}>Открыть</Button>
+          </div>
+          {pickerError && <p className="text-xs text-red-600">{pickerError}</p>}
+          {recentBots.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-xs text-muted-foreground">Недавние боты</div>
+              {recentBots.map(b => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => openBot(b.id + (b.token ? `/${b.token}` : ''))}
+                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg border hover:bg-secondary text-sm"
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon name="Bot" size={16} className="text-primary" />
+                    <span className="truncate">{recentNames[b.id] || `Бот #${b.id}`}</span>
+                  </span>
+                  <Icon name="ArrowRight" size={14} className="text-muted-foreground" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh flex flex-col bg-background">
@@ -728,8 +857,9 @@ export default function BotApp() {
             {voiceState === 'listening' ? 'Слушаю…' : voiceState === 'thinking' ? 'Думаю…' : voiceState === 'speaking' ? 'Говорю…' : 'Нажмите «Слушать»'}
           </p>
           {voiceTranscript && <p className="text-base text-foreground max-w-xs text-center px-4">{voiceTranscript}</p>}
+          {voiceError && <p className="text-sm text-red-500 max-w-xs text-center px-4 mt-2">{voiceError}</p>}
           <div className="flex gap-3 mt-6">
-            <Button onClick={startListening} disabled={voiceState !== 'idle'}>
+            <Button onClick={() => { void startListening(); }} disabled={voiceState !== 'idle'}>
               <Icon name="Mic" size={16} className="mr-2" /> Слушать
             </Button>
             <Button variant="outline" onClick={stopVoice}>
