@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>ИнтеллектПро Бот</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: #0f172a; color: #e2e8f0;
+    min-height: 100dvh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 24px;
+  }
+  .card {
+    width: 100%; max-width: 420px; background: #1e293b;
+    border: 1px solid #334155; border-radius: 20px; padding: 28px 24px;
+  }
+  .logo { font-size: 40px; text-align: center; margin-bottom: 8px; }
+  h1 { font-size: 20px; text-align: center; margin-bottom: 6px; }
+  p.sub { font-size: 13px; color: #94a3b8; text-align: center; margin-bottom: 20px; line-height: 1.5; }
+  label { font-size: 13px; color: #94a3b8; display: block; margin-bottom: 6px; }
+  input {
+    width: 100%; padding: 14px 16px; font-size: 16px; border-radius: 12px;
+    border: 1px solid #334155; background: #0f172a; color: #e2e8f0; margin-bottom: 14px;
+  }
+  input:focus { outline: none; border-color: #6366f1; }
+  button {
+    width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border: 0;
+    border-radius: 12px; background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    color: #fff; cursor: pointer;
+  }
+  button:active { opacity: .85; }
+  .err { color: #f87171; font-size: 13px; text-align: center; margin-top: 10px; min-height: 18px; }
+  .recent { margin-top: 22px; }
+  .recent h2 { font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+  .chip {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 14px; background: #0f172a; border: 1px solid #334155;
+    border-radius: 10px; margin-bottom: 8px; cursor: pointer; font-size: 14px;
+  }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip em { color: #6366f1; font-style: normal; font-size: 12px; flex-shrink: 0; }
+  .hint { font-size: 12px; color: #64748b; text-align: center; margin-top: 18px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">🤖</div>
+  <h1>ИнтеллектПро Бот</h1>
+  <p class="sub">Введите ссылку на бота или его ID — например <b>intellect-pro.online/bot-app/42</b> или просто <b>42</b></p>
+  <label for="bot">Бот</label>
+  <input id="bot" type="text" inputmode="url" autocomplete="off" placeholder="Ссылка или ID бота" />
+  <button id="open">Открыть бота</button>
+  <div class="err" id="err"></div>
+  <div class="recent" id="recent" style="display:none">
+    <h2>Недавние</h2>
+    <div id="recentList"></div>
+  </div>
+  <p class="hint">Ссылку на бота вам даёт его владелец.<br/>Если бот защищён паролем — приложение спросит его при первом сообщении.</p>
+</div>
+<script>
+(function () {
+  var SITE = 'https://intellect-pro.online';
+  var input = document.getElementById('bot');
+  var err = document.getElementById('err');
+  var recentBox = document.getElementById('recent');
+  var recentList = document.getElementById('recentList');
+  var KEY = 'ipb_recent';
+
+  function parseBotLink(raw) {
+    raw = (raw || '').trim();
+    if (!raw) return null;
+    var id = null, token = null;
+    var m = raw.match(/bot-app\/(\d+)(?:\/([A-Za-z0-9_-]+))?/);
+    if (m) { id = m[1]; token = m[2] || null; }
+    else {
+      m = raw.match(/\/bot\/(\d+)/);
+      if (m) id = m[1];
+      else if (/\/(\d+)\/?$/.test(raw)) { var mm = raw.match(/\/(\d+)\/?$/); id = mm[1]; }
+      else if (/^\d{1,10}$/.test(raw)) id = raw;
+    }
+    if (!token) {
+      var qm = raw.match(/[?&](?:k|token|key)=([A-Za-z0-9_-]+)/);
+      if (qm) token = qm[1];
+    }
+    if (!id) return null;
+    return { id: id, token: token, name: '' };
+  }
+
+  function getRecent() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(KEY) || '[]');
+      if (!Array.isArray(arr)) return [];
+      return arr.map(function (x) {
+        if (typeof x === 'string') return { id: x, token: null, name: '' };
+        return { id: String((x && x.id) || ''), token: (x && x.token) || null, name: (x && x.name) || '' };
+      }).filter(function (x) { return x.id; });
+    } catch (e) { return []; }
+  }
+  function saveRecent(link) {
+    var list = getRecent().filter(function (x) { return String(x.id) !== String(link.id); });
+    list.unshift({ id: String(link.id), token: link.token || null, name: link.name || '' });
+    localStorage.setItem(KEY, JSON.stringify(list.slice(0, 8)));
+    renderRecent();
+  }
+
+  /** Название бота с сервера: имя задаёт владелец бота при создании. */
+  function fetchName(id, token) {
+    var url = SITE + '/api/userbot?action=info&bot_id=' + encodeURIComponent(id) +
+              (token ? '&k=' + encodeURIComponent(token) : '');
+    return fetch(url, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { return (d && d.ok && d.name) ? String(d.name) : ''; })
+      .catch(function () { return ''; });
+  }
+
+  function setRecentName(id, name) {
+    if (!name) return;
+    var list = getRecent();
+    var changed = false;
+    list.forEach(function (item) {
+      if (String(item.id) === String(id) && item.name !== name) { item.name = name; changed = true; }
+    });
+    if (changed) {
+      localStorage.setItem(KEY, JSON.stringify(list));
+      renderRecent();
+    }
+  }
+
+  function renderRecent() {
+    var list = getRecent();
+    if (!list.length) { recentBox.style.display = 'none'; return; }
+    recentBox.style.display = 'block';
+    recentList.innerHTML = '';
+    list.forEach(function (item) {
+      var id = item.id;
+      var token = item.token;
+      var name = item.name;
+      var url = SITE + '/bot-app/' + id + (token ? '/' + token : '');
+      var d = document.createElement('div');
+      d.className = 'chip';
+      var label = document.createElement('span');
+      label.textContent = name || ('Бот #' + id);
+      d.appendChild(label);
+      d.insertAdjacentHTML('beforeend', '<em>Открыть →</em>');
+      d.onclick = function () { location.href = url; };
+      recentList.appendChild(d);
+      if (!name) {
+        fetchName(id, token).then(function (n) { setRecentName(id, n); });
+      }
+    });
+  }
+  function open() {
+    err.textContent = '';
+    var link = parseBotLink(input.value);
+    if (!link) { err.textContent = 'Не понял ссылку. Вставьте ссылку вида intellect-pro.online/bot-app/42/токен или ID бота.'; return; }
+    saveRecent(link);
+    location.href = SITE + '/bot-app/' + link.id + (link.token ? '/' + link.token : '');
+  }
+  document.getElementById('open').onclick = open;
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') open(); });
+
+  // Deep links: https://intellect-pro.online/bot-app/... (Android App Links)
+  // и intellectpro://bot-app/... (custom scheme) — открываем бота сразу.
+  function openFromUrl(u) {
+    try {
+      u = String(u || '');
+      if (!u) return;
+      var link = parseBotLink(u);
+      if (link) {
+        saveRecent(link);
+        location.href = SITE + '/bot-app/' + link.id + (link.token ? '/' + link.token : '');
+      }
+    } catch (e) {}
+  }
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+    var App = window.Capacitor.Plugins.App;
+    App.addListener('appUrlOpen', function (ev) { openFromUrl(ev && ev.url); });
+    App.getLaunchUrl().then(function (res) { if (res && res.url) openFromUrl(res.url); }).catch(function () {});
+  }
+  renderRecent();
+})();
+</script>
+</body>
+</html>

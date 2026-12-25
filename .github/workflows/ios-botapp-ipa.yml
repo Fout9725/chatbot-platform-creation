@@ -1,21 +1,10 @@
-name: iOS BotApp â€” unsigned IPA (SideStore/sideload)
-
-# Ð¡Ð¾Ð±Ð¸Ñ€Ð°ÐµÑ‚ ÐÐ•Ð¿Ð¾Ð´Ð¿Ð¸ÑÐ°Ð½Ð½Ñ‹Ð¹ .ipa Ð´Ð»Ñ bot-app-shell (Capacitor iOS) Ð½Ð°
-# Ð±ÐµÑÐ¿Ð»Ð°Ñ‚Ð½Ð¾Ð¼ macos-Ñ€Ð°Ð½Ð½ÐµÑ€Ðµ GitHub. ÐŸÐ¾Ð´Ð¿Ð¸ÑÑŒ Ð²Ñ‹Ð¿Ð¾Ð»Ð½ÑÐµÑ‚ Ð¿Ð¾Ð»ÑŒÐ·Ð¾Ð²Ð°Ñ‚ÐµÐ»ÑŒ Ñ‡ÐµÑ€ÐµÐ·
-# SideStore/AltStore/Sideloadly ÑÐ²Ð¾Ð¸Ð¼ Ð±ÐµÑÐ¿Ð»Ð°Ñ‚Ð½Ñ‹Ð¼ Apple ID â€” ÑÐµÑ€Ñ‚Ð¸Ñ„Ð¸ÐºÐ°Ñ‚Ñ‹
-# Ð¸ Apple Developer Ð°ÐºÐºÐ°ÑƒÐ½Ñ‚ ÐÐ• Ð½ÑƒÐ¶Ð½Ñ‹.
-#
-# Ð—Ð°Ð¿ÑƒÑÐº: Ð²Ñ€ÑƒÑ‡Ð½ÑƒÑŽ (workflow_dispatch) Ð¸Ð»Ð¸ Ñ‚ÐµÐ³Ð¾Ð¼ ios-v*.
-# ÐÑ€Ñ‚ÐµÑ„Ð°ÐºÑ‚: botapp.ipa â†’ GitHub Release (Ð½Ð° Ñ‚ÐµÐ³) + artifact Ð½Ð° Ð¿Ñ€Ð¾Ð³Ð¾Ð½.
+name: iOS BotApp — unsigned IPA (SideStore/sideload)
 
 on:
   workflow_dispatch:
   push:
     tags:
       - 'ios-v*'
-    paths:
-      - 'bot-app-shell/**'
-      - '.github/workflows/ios-botapp-ipa.yml'
 
 permissions:
   contents: write
@@ -30,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Select newest Xcode
+        working-directory: .
         run: |
           XC="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           echo "Using $XC"
@@ -39,14 +29,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: bot-app-shell/package-lock.json
 
       - name: Install npm dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Capacitor sync iOS
-        run: npx cap sync ios
+      - name: Add iOS platform (if missing)
+        run: |
+          if [ ! -d ios ]; then npx cap add ios; fi
+
+      - name: Patch Info.plist (microphone) + sync
+        run: |
+          PLIST=ios/App/App/Info.plist
+          PB=/usr/libexec/PlistBuddy
+          $PB -c "Delete :NSMicrophoneUsageDescription" "$PLIST" 2>/dev/null || true
+          $PB -c "Add :NSMicrophoneUsageDescription string 'Микрофон нужен для голосового режима'" "$PLIST"
+          $PB -c "Delete :NSSpeechRecognitionUsageDescription" "$PLIST" 2>/dev/null || true
+          $PB -c "Add :NSSpeechRecognitionUsageDescription string 'Распознавание речи для голосового режима'" "$PLIST"
+          npx cap sync ios
 
       - name: Install CocoaPods
         working-directory: bot-app-shell/ios/App
@@ -72,6 +71,7 @@ jobs:
         run: |
           APP_PATH="build/App.xcarchive/Products/Applications/App.app"
           test -d "$APP_PATH" || { echo "App.app not found"; find build -name '*.app' -maxdepth 6; exit 1; }
+          rm -rf Payload botapp.ipa
           mkdir -p Payload
           cp -r "$APP_PATH" Payload/
           zip -qr botapp.ipa Payload
@@ -89,7 +89,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: bot-app-shell/ios/App/botapp.ipa
-          name: 'Ð˜Ð½Ñ‚ÐµÐ»Ð»ÐµÐºÑ‚ÐŸÑ€Ð¾ Ð‘Ð¾Ñ‚ iOS ${{ github.ref_name }} (unsigned IPA)'
+          name: 'ИнтеллектПро Бот iOS ${{ github.ref_name }} (unsigned IPA)'
           body: |
-            ÐÐµÐ¿Ð¾Ð´Ð¿Ð¸ÑÐ°Ð½Ð½Ñ‹Ð¹ IPA Ð´Ð»Ñ ÑƒÑÑ‚Ð°Ð½Ð¾Ð²ÐºÐ¸ Ñ‡ÐµÑ€ÐµÐ· SideStore / AltStore Classic / Sideloadly.
-            Ð˜Ð½ÑÑ‚Ñ€ÑƒÐºÑ†Ð¸Ñ: https://intellect-pro.online/bot-app-ios.html
+            Неподписанный IPA для установки через SideStore / AltStore Classic / Sideloadly.
+            Инструкция: https://intellect-pro.online/bot-app-ios.html
