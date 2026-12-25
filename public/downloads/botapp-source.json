@@ -1,0 +1,35 @@
+{
+  "name": "ИнтеллектПро",
+  "subtitle": "ИИ-боты и ассистенты ИнтеллектПро",
+  "description": "Нативная оболочка для ботов платформы ИнтеллектПро. После установки введите секретную ссылку на вашего бота или выберите из «Недавних».",
+  "iconURL": "https://intellect-pro.online/logo.png",
+  "website": "https://intellect-pro.online",
+  "nsfw": false,
+  "apps": [
+    {
+      "name": "ИнтеллектПро Бот",
+      "bundleIdentifier": "online.intellectpro.botapp",
+      "developerName": "ИнтеллектПро",
+      "subtitle": "Чат с вашим ИИ-ботом ИнтеллектПро",
+      "localizedDescription": "Приложение-оболочка для ботов платформы ИнтеллектПро (intellect-pro.online).\n\nКак пользоваться:\n1. Скопируйте секретную ссылку на бота у его владельца (вида intellect-pro.online/bot-app/<id>/<token>).\n2. Вставьте её в поле на стартовом экране или выберите бота из «Недавних».\n3. Общайтесь с ботом — сценарии, база знаний и ИИ-ответы работают как в Telegram-боте.\n\nЕсли бот защищён паролем, приложение спросит его при первом сообщении. Ссылка и токен хранятся только на вашем устройстве.",
+      "iconURL": "https://intellect-pro.online/logo.png",
+      "tintColor": "6366F1",
+      "versions": [
+        {
+          "version": "1.1",
+          "buildVersion": "2",
+          "date": "2026-12-25",
+          "downloadURL": "https://intellect-pro.online/downloads/intellectpro-bot.ipa",
+          "size": 804410,
+          "minOSVersion": "15.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "news": []
+    }
+  ],
+  "news": []
+}
