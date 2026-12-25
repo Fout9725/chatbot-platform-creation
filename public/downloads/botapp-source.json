@@ -16,11 +16,11 @@
       "tintColor": "6366F1",
       "versions": [
         {
-          "version": "1.1",
-          "buildVersion": "2",
-          "date": "2026-12-25",
+          "version": "1.2",
+          "buildVersion": "3",
+          "date": "2026-12-26",
           "downloadURL": "https://intellect-pro.online/downloads/intellectpro-bot.ipa",
-          "size": 804410,
+          "size": 804430,
           "minOSVersion": "15.0"
         }
       ],
