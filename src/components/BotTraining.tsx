@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
+import { getUrl } from '@/config/api';
 
 interface BotTrainingProps {
   botId?: number;
@@ -44,7 +45,7 @@ const BotTraining = ({ botId }: BotTrainingProps) => {
     setIsLoading(true);
 
     try {
-      const response = await fetch('https://functions.poehali.dev/23f5dcaf-616d-4957-922d-ef9968ec1662', {
+      const response = await fetch(getUrl('23f5dcaf-616d-4957-922d-ef9968ec1662'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -109,7 +110,7 @@ const BotTraining = ({ botId }: BotTrainingProps) => {
     setIsLoading(true);
 
     try {
-      const response = await fetch('https://functions.poehali.dev/23f5dcaf-616d-4957-922d-ef9968ec1662', {
+      const response = await fetch(getUrl('23f5dcaf-616d-4957-922d-ef9968ec1662'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

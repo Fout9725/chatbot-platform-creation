@@ -9,7 +9,8 @@ import TenderOverviewTab from '@/components/procurement/TenderOverviewTab';
 import TenderSuppliersTab from '@/components/procurement/TenderSuppliersTab';
 import TenderDetailsTabs from '@/components/procurement/TenderDetailsTabs';
 
-const API_URL = 'https://functions.poehali.dev/3d3dea39-efc8-43ac-a7fa-26bb2c1f94dd';
+import { getApiUrl } from '@/config/api';
+const API_URL = getApiUrl('procurement-bot');
 
 // ---------- Types ----------
 

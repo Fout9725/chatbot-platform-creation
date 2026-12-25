@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
-import funcUrls from '../../backend/func2url.json';
+import { getApiUrl } from '@/config/api';
 
-const WEBHOOK_URL = funcUrls['neurophoto-bot'];
-const BOT_TOKEN = '8257588939:AAEYZYndyra3FLca5VpIFRkk8gHH1GGd48w';
+const WEBHOOK_URL = getApiUrl('neurophoto-bot');
+const BOT_TOKEN = import.meta.env.VITE_TG_TOKEN_NEUROPHOTO || '';
 
 const NeurophotoSetup = () => {
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');

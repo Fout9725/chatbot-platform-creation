@@ -6,7 +6,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
 
-const ASSISTANT_API_URL = 'https://functions.poehali.dev/0c4d58dc-8846-49a9-a38c-7b6a5a8e124f';
+import { getApiUrl } from '@/config/api';
+const ASSISTANT_API_URL = getApiUrl('assistant');
 
 interface AutomationAIAssistantProps {
   platform: string;

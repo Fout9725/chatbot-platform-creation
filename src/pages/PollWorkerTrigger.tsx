@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import Icon from '@/components/ui/icon';
+import { getUrl } from '@/config/api';
 
 const PollWorkerTrigger = () => {
   const navigate = useNavigate();
@@ -13,7 +14,7 @@ const PollWorkerTrigger = () => {
   const runWorker = async () => {
     setStatus('running');
     try {
-      const response = await fetch('https://functions.poehali.dev/6937f818-f5ef-4075-afb4-48594cb1a442', {
+      const response = await fetch(getUrl('6937f818-f5ef-4075-afb4-48594cb1a442'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})

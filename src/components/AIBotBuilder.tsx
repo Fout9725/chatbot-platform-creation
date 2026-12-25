@@ -7,6 +7,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { getUrl } from '@/config/api';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -54,7 +55,7 @@ const AIBotBuilder = ({ mode, onBotGenerated }: AIBotBuilderProps) => {
         content: msg.content
       }));
 
-      const response = await fetch('https://functions.poehali.dev/f74c949b-7d94-4880-aedd-ac4442889227', {
+      const response = await fetch(getUrl('f74c949b-7d94-4880-aedd-ac4442889227'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

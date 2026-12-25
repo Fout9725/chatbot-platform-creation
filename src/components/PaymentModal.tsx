@@ -9,7 +9,8 @@ import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 
-const PAYMENT_API = 'https://functions.poehali.dev/b41b8133-a3ad-4896-bda6-2b5ffa2bdeb3';
+import { getApiUrl } from '@/config/api';
+const PAYMENT_API = getApiUrl('yookassa-payment');
 
 interface PaymentModalProps {
   isOpen: boolean;
@@ -49,7 +50,7 @@ export default function PaymentModal({ isOpen, onClose, plan }: PaymentModalProp
           amount: plan.price,
           description: `Тариф "${plan.name}" — ${plan.period}`,
           email,
-          return_url: `${window.location.origin}/dashboard?payment=success`,
+          return_url: `https://intellect-pro.online/dashboard?payment=success`,
           metadata: {
             user_id: user?.id || '',
             type: 'plan',

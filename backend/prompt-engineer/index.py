@@ -121,7 +121,7 @@ def handler(event, context):
     full_prompt = META_PROMPT + model_context + f'"""\n{user_request}\n"""'
 
     payload = json.dumps({
-        'model': 'nvidia/nemotron-3-nano-30b-a3b:free',
+        'model': 'openai/gpt-4o-mini',
         'messages': [
             {'role': 'system', 'content': full_prompt},
             {'role': 'user', 'content': user_request}
@@ -130,12 +130,14 @@ def handler(event, context):
         'temperature': 0.7
     }).encode('utf-8')
 
+    _ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
     req = urllib.request.Request(
-        'https://openrouter.ai/api/v1/chat/completions',
+        'https://api.vsegpt.ru/v1/chat/completions',
         data=payload,
         headers={
             'Content-Type': 'application/json',
-            'Authorization': f'Bearer {OPENROUTER_KEY}'
+            'Authorization': f'Bearer {OPENROUTER_KEY}',
+            'User-Agent': _ua
         },
         method='POST'
     )

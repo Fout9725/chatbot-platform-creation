@@ -23,9 +23,16 @@ ALLOWED_CATEGORIES = {'commercial', 'comparison', 'informational', 'branded', 'n
 ALLOWED_INTENTS = {'buy', 'choose', 'compare', 'learn', 'find', 'review', 'other'}
 
 
+def _cors_origin():
+    origins = os.environ.get('CORS_ORIGINS', '')
+    if origins:
+        return [o.strip() for o in origins.split(',') if o.strip()][0]
+    return '*'
+
+
 def cors_headers():
     return {
-        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Origin': _cors_origin(),
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, X-Auth-Token',
         'Access-Control-Max-Age': '86400',
@@ -66,7 +73,7 @@ def get_tenant(headers: dict):
     token = headers.get('X-Auth-Token') or headers.get('x-auth-token')
     if not token:
         return None
-    payload = jwt_decode(token, os.environ.get('GEO_JWT_SECRET', 'dev-secret'))
+    payload = jwt_decode(token, os.environ.get('GEO_JWT_SECRET', ''))
     return payload.get('tid') if payload else None
 
 
@@ -82,6 +89,18 @@ def _row_id(row):
         return str(row['id'])
     except (TypeError, KeyError, IndexError):
         return str(row[0])
+
+
+def safe_int(val, default: int, min_val: int, max_val: int) -> int:
+    try:
+        v = int(val)
+        if v < min_val:
+            return min_val
+        if v > max_val:
+            return max_val
+        return v
+    except (ValueError, TypeError):
+        return default
 
 
 def resolve_project(cur, tenant_id: str, project_id):
@@ -128,8 +147,12 @@ def handler(event, context):
 
     if method == 'GET':
         if action == 'competitor_gaps':
-            return competitor_gaps(tenant_id, int(qs.get('days', '14')), project_id)
-        return list_queries(tenant_id, int(qs.get('days', '14')), project_id)
+            days_g = safe_int(qs.get('days'), 14, 1, 90)
+            return competitor_gaps(tenant_id, days_g, project_id)
+        days = safe_int(qs.get('days'), 14, 1, 90)
+        limit = safe_int(qs.get('limit'), 50, 1, 200)
+        offset = safe_int(qs.get('offset'), 0, 0, 10000)
+        return list_queries(tenant_id, days, limit, offset, project_id)
     if method == 'POST':
         if action == 'suggest':
             return suggest_queries(tenant_id, body, project_id)
@@ -145,13 +168,14 @@ def handler(event, context):
 
 # ------------------------- LIST с метриками -------------------------
 
-def list_queries(tenant_id: str, days: int = 14, project_id=None):
+def list_queries(tenant_id: str, days: int = 14, limit: int = 50, offset: int = 0, project_id=None):
     """
     Отдаёт запросы + per-query метрики за `days` дней:
       - sov: доля голоса бренда по этому запросу
       - own_mentions / competitor_mentions
       - top_competitor: кто чаще всего упоминается вместо нас
       - trend: '+', '-', '=' (сравнение с предыдущим окном такой же длины)
+    Поддерживает пагинацию через limit/offset.
     """
     days = max(1, min(int(days or 14), 90))
     conn = get_db()
@@ -159,6 +183,12 @@ def list_queries(tenant_id: str, days: int = 14, project_id=None):
         with conn:
           with conn.cursor(cursor_factory=RealDictCursor) as cur:
             pid = resolve_project(cur, tenant_id, project_id)
+            # Count total for pagination
+            cur.execute(
+                'SELECT COUNT(*) AS c FROM geo_tracked_queries WHERE tenant_id = %s AND project_id = %s',
+                (tenant_id, pid)
+            )
+            total = cur.fetchone()['c']
             cur.execute(
                 """
                 SELECT q.id, q.text, q.language, q.is_active, q.category, q.intent, q.notes, q.source,
@@ -168,8 +198,9 @@ def list_queries(tenant_id: str, days: int = 14, project_id=None):
                 FROM geo_tracked_queries q
                 WHERE q.tenant_id = %s AND q.project_id = %s
                 ORDER BY q.is_active DESC, q.created_at DESC
+                LIMIT %s OFFSET %s
                 """,
-                (tenant_id, pid)
+                (tenant_id, pid, limit, offset)
             )
             rows = cur.fetchall()
 
@@ -269,7 +300,7 @@ def list_queries(tenant_id: str, days: int = 14, project_id=None):
                     'window_days': days,
                 },
             })
-        return resp(200, {'queries': out})
+        return resp(200, {'queries': out, 'total': total, 'limit': limit, 'offset': offset})
     finally:
         conn.close()
 
@@ -327,6 +358,8 @@ def create_query(tenant_id: str, body: dict, project_id=None):
         conn.close()
 
 
+ALLOWED_QUERY_COLS = {'text', 'language', 'is_active', 'category', 'intent', 'notes'}
+
 def update_query(tenant_id: str, qid: str, body: dict):
     if not qid:
         return resp(400, {'error': 'id_required'})
@@ -345,6 +378,10 @@ def update_query(tenant_id: str, qid: str, body: dict):
         fields.append('notes = %s'); values.append(body['notes'])
     if not fields:
         return resp(400, {'error': 'no_fields'})
+    for entry in fields:
+        col = entry.split(' =')[0]
+        if col not in ALLOWED_QUERY_COLS:
+            return resp(400, {'error': f'invalid_field: {col}'})
     fields.append('updated_at = NOW()')
     values.extend([tenant_id, qid])
 
@@ -434,21 +471,26 @@ def bulk_create_queries(tenant_id: str, body: dict, project_id=None):
                 created = 0
                 skipped = 0
                 seen_in_batch = set()
+                to_insert = []
                 for it in items:
                     key = it['text'].lower()
                     if key in existing or key in seen_in_batch:
                         skipped += 1
                         continue
                     seen_in_batch.add(key)
-                    cur.execute(
+                    to_insert.append((
+                        tenant_id, pid, it['text'], it.get('language', 'ru'),
+                        it.get('category'), it.get('intent'), it.get('notes'),
+                        it.get('source', 'bulk'),
+                    ))
+                if to_insert:
+                    cur.executemany(
                         'INSERT INTO geo_tracked_queries '
                         '(tenant_id, project_id, text, language, is_active, category, intent, notes, source) '
                         'VALUES (%s, %s, %s, %s, TRUE, %s, %s, %s, %s)',
-                        (tenant_id, pid, it['text'], it.get('language', 'ru'),
-                         it.get('category'), it.get('intent'), it.get('notes'),
-                         it.get('source', 'bulk'))
+                        to_insert
                     )
-                    created += 1
+                    created = len(to_insert)
         return resp(200, {'created': created, 'skipped': skipped, 'total': len(items)})
     finally:
         conn.close()
@@ -598,10 +640,24 @@ def suggest_queries(tenant_id: str, body: dict, project_id=None):
 '''.strip()
 
     try:
+        # Respect tenant's preferred LLM model from settings
+        conn = get_db()
+        try:
+            with conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        'SELECT poll_llm_model FROM geo_tenants WHERE id = %s',
+                        (tenant_id,)
+                    )
+                    row = cur.fetchone()
+                    model = row[0] if row and row[0] else DEFAULT_MODEL
+        finally:
+            conn.close()
+
         raw = _call_vsegpt(
             [{'role': 'system', 'content': system_prompt},
              {'role': 'user', 'content': user_prompt}],
-            model=DEFAULT_MODEL,
+            model=model,
         )
     except Exception as e:
         msg = str(e)
@@ -609,7 +665,7 @@ def suggest_queries(tenant_id: str, body: dict, project_id=None):
         if any(w in low for w in ('insufficient', 'balance', 'payment', '402', 'недостаточно')):
             return resp(402, {
                 'error': 'billing_blocked',
-                'message': 'У провайдера моделей закончились средства — пополните vsegpt.ru.',
+                'message': 'У провайдера моделей закончились средства — пополните баланс.',
             })
         return resp(500, {'error': 'llm_error', 'message': f'Не удалось сгенерировать: {msg[:200]}'})
 

@@ -95,7 +95,7 @@ def upload_to_s3(file_data_b64, filename):
     data = base64.b64decode(file_data_b64)
     s3 = boto3.client(
         's3',
-        endpoint_url='https://bucket.poehali.dev',
+        endpoint_url='https://bucket.intellect-pro.online',
         aws_access_key_id=os.environ['AWS_ACCESS_KEY_ID'],
         aws_secret_access_key=os.environ['AWS_SECRET_ACCESS_KEY']
     )
@@ -109,7 +109,7 @@ def upload_to_s3(file_data_b64, filename):
         content_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
     s3.put_object(Bucket='files', Key=key, Body=data, ContentType=content_type)
-    cdn_url = f"https://cdn.poehali.dev/projects/{os.environ['AWS_ACCESS_KEY_ID']}/bucket/{key}"
+    cdn_url = f"https://cdn.intellect-pro.online/projects/{os.environ['AWS_ACCESS_KEY_ID']}/bucket/{key}"
     return cdn_url
 
 

@@ -1,15 +1,18 @@
-import funcUrls from '../../../backend/func2url.json';
+import { getApiUrl } from '@/config/api';
 
-const URLS = funcUrls as Record<string, string>;
-export const GEO_AUTH_URL = URLS['geo-auth'];
-export const GEO_BRANDS_URL = URLS['geo-brands'];
-export const GEO_QUERIES_URL = URLS['geo-queries'];
-export const GEO_POLL_URL = URLS['geo-poll'];
-export const GEO_ANALYTICS_URL = URLS['geo-analytics'];
-export const GEO_CONTENT_URL = URLS['geo-content'];
-export const GEO_PUBS_URL = URLS['geo-publications'];
-export const GEO_SETTINGS_URL = URLS['geo-settings'];
-export const GEO_PROJECTS_URL = URLS['geo-projects'];
+export const GEO_AUTH_URL = getApiUrl('geo-auth');
+export const GEO_BRANDS_URL = getApiUrl('geo-brands');
+export const GEO_QUERIES_URL = getApiUrl('geo-queries');
+export const GEO_POLL_URL = getApiUrl('geo-poll');
+export const GEO_ANALYTICS_URL = getApiUrl('geo-analytics');
+export const GEO_CONTENT_URL = getApiUrl('geo-content');
+export const GEO_PUBS_URL = getApiUrl('geo-publications');
+export const GEO_SETTINGS_URL = getApiUrl('geo-settings');
+export const GEO_PROJECTS_URL = getApiUrl('geo-projects');
+export const GEO_SOURCES_URL = getApiUrl('geo-sources');
+export const GEO_RECOMMENDATIONS_URL = getApiUrl('geo-recommendations');
+export const GEO_TRACKING_URL = getApiUrl('geo-tracking');
+export const GEO_ADMIN_URL = getApiUrl('geo-admin');
 
 const TOKEN_KEY = 'geo_token';
 const PROJECT_KEY = 'geo_project_id';
@@ -159,10 +162,10 @@ export type GeoCompetitorGap = {
 };
 
 export const geoApi = {
-  register: (email: string, password: string, company: string) =>
-    request<{ token: string; user: GeoUser }>(
+  register: (email: string, password: string, company: string, referral_code?: string) =>
+    request<{ token: string; user: GeoUser; bonus?: string }>(
       `${GEO_AUTH_URL}?action=register`,
-      { method: 'POST', body: JSON.stringify({ email, password, company }) },
+      { method: 'POST', body: JSON.stringify({ email, password, company, referral_code }) },
     ),
 
   login: (email: string, password: string) =>
@@ -314,6 +317,8 @@ export const geoApi = {
       ),
     coverage: (days = 7) =>
       request<{ coverage: GeoCoverageRow[] }>(`${GEO_ANALYTICS_URL}?action=coverage&days=${days}`, { method: 'GET' }),
+    pubCheckStats: () =>
+      request<GeoPubCheckStats>(`${GEO_ANALYTICS_URL}?action=pub_check_stats`, { method: 'GET' }),
   },
 
   content: {
@@ -369,6 +374,11 @@ export const geoApi = {
       ),
   },
 
+  auth: {
+    changePassword: (data: { current_password: string; new_password: string; new_password_confirm: string }) =>
+      request<{ ok: true }>(`${GEO_AUTH_URL}?action=change_password`, { method: 'POST', body: JSON.stringify(data) }),
+  },
+
   settings: {
     get: () => request<{ settings: GeoSettings }>(GEO_SETTINGS_URL, { method: 'GET' }),
     update: (data: Partial<{
@@ -386,6 +396,33 @@ export const geoApi = {
       ),
   },
 
+  sources: {
+    list: (days = 30, limit = 20) =>
+      request<{ sources: GeoSourcesRow[]; total: number }>(`${GEO_SOURCES_URL}?days=${days}&limit=${limit}`, { method: 'GET' }),
+  },
+
+  recommendations: {
+    list: () =>
+      request<{ recommendations: GeoRecommendation[]; summary: { open: number; done: number; dismissed: number }; by_category: Record<string, number> }>(
+        `${GEO_RECOMMENDATIONS_URL}?action=list`,
+        { method: 'GET' },
+      ),
+    update: (id: string, status: string) =>
+      request<{ ok: true }>(`${GEO_RECOMMENDATIONS_URL}?id=${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+      }),
+    generate: () =>
+      request<{ generated: number }>(`${GEO_RECOMMENDATIONS_URL}?action=generate`, {
+        method: 'POST',
+        body: '{}',
+      }),
+    analyze: () =>
+      request<{ report: GeoAnalysisReport }>(`${GEO_RECOMMENDATIONS_URL}?action=analyze`, {
+        method: 'GET',
+      }),
+  },
+
   projects: {
     list: () => request<{ projects: GeoProject[] }>(GEO_PROJECTS_URL, { method: 'GET' }),
     create: (data: { name: string; description?: string }) =>
@@ -394,6 +431,38 @@ export const geoApi = {
       request<{ ok: true }>(`${GEO_PROJECTS_URL}?id=${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     remove: (id: string) =>
       request<{ ok: true }>(`${GEO_PROJECTS_URL}?id=${id}`, { method: 'DELETE' }),
+  },
+
+  tracking: {
+    list: (limit = 50) =>
+      request<{ results: GeoTrackingResult[] }>(`${GEO_TRACKING_URL}?limit=${limit}`, { method: 'GET' }),
+    run: () =>
+      request<{ checked: number; mentioned: number; results?: GeoTrackingResult[] }>(GEO_TRACKING_URL, {
+        method: 'POST',
+        body: '{}',
+      }),
+  },
+
+  plans: {
+    info: () =>
+      request<{ plan: GeoPlanDetail; usage: GeoPlanUsage; referral: { code: string; referred_by: string | null; active_referrals: number } }>(
+        `${GEO_ADMIN_URL}?action=plan_info`, { method: 'GET' }
+      ),
+    list: () =>
+      request<{ plans: Record<string, GeoPlanSummary> }>(
+        `${GEO_SETTINGS_URL}?action=plan`, { method: 'GET' }
+      ),
+  },
+
+  referral: {
+    stats: () =>
+      request<GeoReferralStats>(`${GEO_ADMIN_URL}?action=referral_stats`, { method: 'GET' }),
+    list: () =>
+      request<{ referrals: GeoReferralRow[] }>(`${GEO_ADMIN_URL}?action=referral_list`, { method: 'GET' }),
+    payouts: () =>
+      request<{ payouts: GeoPayoutRow[] }>(`${GEO_ADMIN_URL}?action=payout_list`, { method: 'GET' }),
+    requestPayout: () =>
+      request<{ payout: GeoPayoutRow }>(`${GEO_ADMIN_URL}?action=request_payout`, { method: 'POST' }),
   },
 };
 
@@ -422,12 +491,101 @@ export type GeoPollResponse = {
 export type GeoSettings = {
   company: string;
   plan: string;
+  plan_label: string;
   poll_enabled: boolean;
   poll_interval_hours: number;
   pub_check_enabled: boolean;
   pub_check_interval_hours: number;
   last_auto_poll_at: string | null;
   last_auto_pub_check_at: string | null;
+  poll_llm_model: string;
+  available_models: Array<{ id: string; label: string; provider: string }>;
+  polls_this_month: number;
+  plan_limits: GeoPlanLimits;
+};
+
+export type GeoPlanLimits = {
+  polls_per_month: number;
+  queries_per_poll: number;
+  projects: number;
+  min_interval_hours: number;
+  history_days: number;
+  team_members: number;
+  reports: boolean;
+  reports_per_month: number;
+  api_access: boolean;
+};
+
+export type GeoPlanDetail = {
+  id: string;
+  label: string;
+  price_monthly: number;
+  price_yearly: number;
+  projects: number;
+  queries_per_poll: number;
+  polls_per_month: number;
+  min_interval_hours: number;
+  brands_per_project: number;
+  regions: number;
+  sources: number;
+  history_days: number;
+  team_members: number;
+  allowed_models: string[] | null;
+  reports: boolean;
+  reports_per_month: number;
+  api_access: boolean;
+  white_label: boolean;
+  support: string;
+  referral_commission: number;
+};
+
+export type GeoPlanSummary = {
+  id: string;
+  label: string;
+  price_monthly: number;
+  price_yearly: number;
+  projects: number;
+  queries_per_poll: number;
+  polls_per_month: number;
+  min_interval_hours: number;
+  brands_per_project: number;
+  regions: number;
+  history_days: number;
+  reports: boolean;
+  api_access: boolean;
+  support: string;
+};
+
+export type GeoPlanUsage = {
+  polls_this_month: number;
+};
+
+export type GeoReferralStats = {
+  total_referrals: number;
+  active_referrals: number;
+  total_earnings: number;
+  current_balance: number;
+  total_paid_out: number;
+};
+
+export type GeoReferralRow = {
+  id: string;
+  status: string;
+  lifetime_earnings: number;
+  commission_rate: number;
+  created_at: string;
+  referred_company: string;
+  referred_plan: string;
+};
+
+export type GeoPayoutRow = {
+  id: string;
+  period_start: string;
+  period_end: string;
+  amount: number;
+  status: string;
+  paid_at: string | null;
+  created_at: string;
 };
 
 export type GeoScheduleRun = {
@@ -495,6 +653,9 @@ export type GeoOverview = {
   brands: { own: number; total: number };
   responses: number;
   mentions: number;
+  mention_rate: number;
+  responses_with_mention: number;
+  competitors_count: number;
   own_sov: number;
   covered_queries: number;
   sov: Array<{
@@ -519,6 +680,7 @@ export type GeoMention = {
   model: string;
   query_text: string;
   query_id: string;
+  response_text?: string;
   created_at: string;
 };
 
@@ -530,4 +692,84 @@ export type GeoCoverageRow = {
   own_mentions: number;
   competitor_mentions: number;
   last_polled: string | null;
+};
+
+export type GeoSourcesRow = {
+  id: string;
+  url: string;
+  domain: string;
+  title: string | null;
+  provider: string;
+  position: number;
+};
+
+export type GeoRecommendation = {
+  id: string;
+  category: string;
+  severity: string;
+  title: string;
+  description: string;
+  impact: string;
+  effort: string;
+  metric_name: string | null;
+  metric_current: number | null;
+  metric_target: number | null;
+  status: string;
+  action_url: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GeoStalePublication = {
+  id: string;
+  title: string;
+  published_at: string | null;
+  age_days: number;
+  freshness_score: number;
+};
+
+export type GeoPubCheckStats = {
+  freshness: { total: number; avg_score: number; good_count: number; stale_count: number };
+  check_stats: Record<string, { total: number; found: number; found_rate: number }>;
+  sentiment: { total: number; positive: number; negative: number; neutral: number; avg_score: number };
+  stale_publications: GeoStalePublication[];
+};
+
+export type GeoAnalysisReport = {
+  generated_at: string;
+  brands: { total: number; own: number; competitors: number };
+  queries: { total: number; informational: number; commercial: number; info_pct: number };
+  sov: {
+    own_sov_pct: number;
+    total_mentions: number;
+    own_mentions: number;
+    brands: Record<string, { name: string; is_own: boolean; mentions: number; sov_pct: number }>;
+  };
+  sentiment: {
+    avg_score: number;
+    distribution: Record<string, number>;
+    positive_pct: number;
+    negative_pct: number;
+    neutral_pct: number;
+  };
+  coverage: { covered_queries: number; total_queries: number; coverage_pct: number };
+  sources: { total: number; recent_week: number; top_domains: { domain: string; count: number }[] };
+  publications: { total: number; published_last_month: number; avg_freshness: number; fresh_ok_count: number };
+  content: { total_drafts: number; published: number };
+  reddit: { total: number; recent_week: number };
+  platforms: { youtube: number; g2: number };
+  api_keys: { reddit_configured: boolean; youtube_configured: boolean };
+};
+
+export type GeoTrackingResult = {
+  id: string;
+  brand_name: string;
+  ai_platform: string;
+  query_text: string;
+  mentioned: boolean;
+  sentiment: string | null;
+  snippet: string | null;
+  position: number | null;
+  response_text: string;
+  created_at: string;
 };

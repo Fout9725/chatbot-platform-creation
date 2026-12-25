@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import AIAssistantTeaser from './ai-assistant/AIAssistantTeaser';
 import AIAssistantChat from './ai-assistant/AIAssistantChat';
 import { Message } from './ai-assistant/types';
+import { getUrl } from '@/config/api';
 
 const AIAssistant = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -78,7 +79,7 @@ const AIAssistant = () => {
     try {
       const lastMessage = messages[messages.length - 1];
       const response = await fetch(
-        'https://functions.poehali.dev/0c4d58dc-8846-49a9-a38c-7b6a5a8e124f',
+        getUrl('0c4d58dc-8846-49a9-a38c-7b6a5a8e124f'),
         {
           method: 'POST',
           headers: {
@@ -125,7 +126,7 @@ const AIAssistant = () => {
     try {
       console.log('Sending message to assistant:', currentMessage);
       const response = await fetch(
-        'https://functions.poehali.dev/0c4d58dc-8846-49a9-a38c-7b6a5a8e124f',
+        getUrl('0c4d58dc-8846-49a9-a38c-7b6a5a8e124f'),
         {
           method: 'POST',
           headers: {

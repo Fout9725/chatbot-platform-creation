@@ -3,7 +3,7 @@ import os
 import urllib.request
 
 BOT_TOKEN = os.environ.get('EXPERT_BOT_TOKEN', '')
-WEBHOOK_URL = "https://functions.poehali.dev/a795746d-3812-4427-898e-b756ff0edc4f"
+WEBHOOK_URL = "https://48322b13-fb1c-4217-8ebb-e4d54e0c9fff.cfargotunnel.com/api/expert-unpacker-bot"
 
 
 def handler(event, context):
@@ -32,9 +32,11 @@ def handler(event, context):
             'body': json.dumps({"error": "EXPERT_BOT_TOKEN not configured"})
         }
 
-    api_url = f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook"
+    tg_proxy = os.environ.get('TG_PROXY_URL', 'https://intellect-pro.online/tg-proxy')
+    api_url = f"{tg_proxy}/bot{BOT_TOKEN}/setWebhook"
     payload = json.dumps({"url": webhook_url}).encode('utf-8')
-    req = urllib.request.Request(api_url, data=payload, headers={"Content-Type": "application/json"})
+    _ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+    req = urllib.request.Request(api_url, data=payload, headers={"Content-Type": "application/json", "User-Agent": _ua})
 
     try:
         with urllib.request.urlopen(req) as resp:

@@ -7,6 +7,7 @@ export const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
 
 export const PROVIDER_LABEL: Record<string, string> = {
   url_alive: 'Страница жива',
+  platform_presence: 'Контент на площадках',
   yandex_search: 'Яндекс (поиск)',
   duckduckgo: 'DuckDuckGo / Bing',
   perplexity_sonar: 'Perplexity (нейропоиск)',
@@ -21,6 +22,7 @@ export const PROVIDER_LABEL: Record<string, string> = {
 
 export const PROVIDER_HINT: Record<string, string> = {
   url_alive: 'Страница отвечает кодом 200 — публикация существует в открытом интернете',
+  platform_presence: 'Заголовок статьи найден на каждой указанной площадке с проверкой og:title и контента',
   yandex_search: 'Публикация найдена в поисковой выдаче Яндекса',
   duckduckgo: 'Найдена в DuckDuckGo (использует индекс Bing/Google)',
   perplexity_sonar: 'Нейросеть с реальным доступом в интернет процитировала источник',
@@ -41,7 +43,7 @@ export type FilterId = typeof FILTER_OPTIONS[number]['id'];
 // Поисковики (Яндекс / DuckDuckGo)
 export function isInSearch(p: { providers?: Record<string, { found: boolean }> }) {
   const pr = p.providers || {};
-  return !!(pr.yandex_search?.found || pr.duckduckgo?.found);
+  return !!(pr.yandex_search?.found || pr.duckduckgo?.found || pr.url_alive?.found || pr.platform_presence?.found);
 }
 // Search-enabled LLM (Perplexity Sonar, GPT-4o Search) + старые ключи
 export function isInLLM(p: { providers?: Record<string, { found: boolean }> }) {

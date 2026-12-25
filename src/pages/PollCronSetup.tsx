@@ -4,11 +4,12 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import Icon from '@/components/ui/icon';
 import { useNavigate } from 'react-router-dom';
+import { getUrl } from '@/config/api';
 
 const PollCronSetup = () => {
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
-  const cronUrl = 'https://functions.poehali.dev/3f3ec925-eb26-4cb8-b957-7c54490ccc71';
+  const cronUrl = getUrl('3f3ec925-eb26-4cb8-b957-7c54490ccc71');
 
   const copyToClipboard = () => {
     navigator.clipboard.writeText(cronUrl);

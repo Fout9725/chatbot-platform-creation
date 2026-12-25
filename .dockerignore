@@ -1,0 +1,45 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+node_modules/
+
+# IDE
+.vscode/
+.idea/
+
+# Git
+.git/
+.gitignore
+
+# Logs
+*.log
+logs/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Env (use .env.example for reference)
+.env
+.env.recovered.*
+
+# Build artifacts
+setup/
+*.exe
+*.pdb
+
+# Tests
+backend/tests/
+
+# Uploads
+neurophoto-uploads/
+neurophoto_err.log
+neurophoto_out.log
+
+# Temp
+.tmp/
+.tmp/**

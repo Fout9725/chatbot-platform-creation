@@ -1,0 +1,63 @@
+name: Android BotApp — APK (debug)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'android-v*'
+    paths:
+      - 'bot-app-shell/**'
+      - '.github/workflows/android-botapp-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bot-app-shell
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: bot-app-shell/package-lock.json
+
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Capacitor sync Android
+        run: npx cap sync android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build debug APK
+        working-directory: bot-app-shell/android
+        run: ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: botapp-debug-apk
+          path: bot-app-shell/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tags android-v*)
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: bot-app-shell/android/app/build/outputs/apk/debug/*.apk
+          name: 'ИнтеллектПро Бот Android ${{ github.ref_name }} (debug APK)'
+          body: |
+            Debug APK для установки на Android (разрешите установку из неизвестных источников).
+            Голосовой режим работает через нативный плагин (микрофон).

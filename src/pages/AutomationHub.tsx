@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import GlassCard from '@/components/global/GlassCard';
 import PageLayout from '@/components/global/PageLayout';
 import Scene3D from '@/components/global/Scene3D';
+import { getApiUrl } from '@/config/api';
 
 interface Automation {
   id: string;
@@ -113,7 +114,7 @@ const automations: Automation[] = [
   }
 ];
 
-const ASSISTANT_API_URL = 'https://functions.poehali.dev/0c4d58dc-8846-49a9-a38c-7b6a5a8e124f';
+const ASSISTANT_API_URL = getApiUrl('assistant');
 
 interface AiMessage {
   role: 'user' | 'assistant';

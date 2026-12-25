@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from 'react';
+import { API } from '@/config/api';
 
-const API_URL = 'https://functions.poehali.dev/28a8e1f1-0c2b-4802-8fbe-0a098fc29bec';
+const API_URL = API.AUTH;
 
 interface User {
   id: string;
@@ -17,7 +18,7 @@ interface User {
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<User | void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
   setUserActivatedBot: () => void;
@@ -139,6 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     setUser(loggedInUser);
+    return loggedInUser;
   };
 
   const register = async (name: string, email: string, password: string) => {

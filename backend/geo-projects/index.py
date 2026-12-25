@@ -6,63 +6,9 @@ Returns: HTTP-ответ со списком проектов или резул�
 """
 import json
 import os
-import hmac
-import hashlib
-import base64
-import time
 import psycopg2
 from psycopg2.extras import RealDictCursor
-
-
-def cors_headers():
-    return {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Auth-Token',
-        'Access-Control-Max-Age': '86400',
-        'Content-Type': 'application/json',
-    }
-
-
-def resp(status, body):
-    return {'statusCode': status, 'headers': cors_headers(), 'isBase64Encoded': False,
-            'body': json.dumps(body, ensure_ascii=False, default=str)}
-
-
-def b64url_decode(s: str) -> bytes:
-    pad = '=' * (-len(s) % 4)
-    return base64.urlsafe_b64decode(s + pad)
-
-
-def b64url(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
-
-
-def jwt_decode(token: str, secret: str):
-    try:
-        h, p, s = token.split('.')
-        sig_input = f'{h}.{p}'.encode()
-        expected = hmac.new(secret.encode(), sig_input, hashlib.sha256).digest()
-        if not hmac.compare_digest(b64url(expected), s):
-            return None
-        payload = json.loads(b64url_decode(p))
-        if payload.get('exp', 0) < int(time.time()):
-            return None
-        return payload
-    except Exception:
-        return None
-
-
-def get_tenant(headers: dict):
-    token = headers.get('X-Auth-Token') or headers.get('x-auth-token')
-    if not token:
-        return None
-    payload = jwt_decode(token, os.environ.get('GEO_JWT_SECRET', 'dev-secret'))
-    return payload.get('tid') if payload else None
-
-
-def get_db():
-    return psycopg2.connect(os.environ['DATABASE_URL'])
+from geo_common import get_db, get_tenant, resp, cors_headers, resolve_project
 
 
 def handler(event, context):
@@ -175,6 +121,10 @@ def update_project(tenant_id: str, pid: str, body: dict):
         fields.append('description = %s'); values.append((body.get('description') or '').strip() or None)
     if not fields:
         return resp(400, {'error': 'no_fields'})
+    for entry in fields:
+        col = entry.split(' =')[0]
+        if col not in ('name', 'description'):
+            return resp(400, {'error': f'invalid_field: {col}'})
     fields.append('updated_at = NOW()')
     values.extend([tenant_id, pid])
 

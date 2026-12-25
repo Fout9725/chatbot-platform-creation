@@ -5,7 +5,7 @@ type GeoAuthCtx = {
   user: GeoUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, company: string) => Promise<void>;
+  register: (email: string, password: string, company: string, referral_code?: string) => Promise<void>;
   logout: () => void;
 };
 
@@ -34,8 +34,8 @@ export function GeoAuthProvider({ children }: { children: ReactNode }) {
     setUser(r.user);
   };
 
-  const register = async (email: string, password: string, company: string) => {
-    const r = await geoApi.register(email, password, company);
+  const register = async (email: string, password: string, company: string, referral_code?: string) => {
+    const r = await geoApi.register(email, password, company, referral_code);
     tokenStore.set(r.token);
     setUser(r.user);
   };

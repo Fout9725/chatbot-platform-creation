@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { getUrl } from '@/config/api';
 import { mockBots } from '@/components/marketplace/mockBots';
 import AdminStatsTab from '@/components/admin/AdminStatsTab';
 import AdminUsersTab from '@/components/admin/AdminUsersTab';
@@ -44,7 +45,7 @@ const Admin = () => {
 
     const fetchUsers = async () => {
       try {
-        const response = await fetch('https://functions.poehali.dev/28a8e1f1-0c2b-4802-8fbe-0a098fc29bec');
+        const response = await fetch(getUrl('28a8e1f1-0c2b-4802-8fbe-0a098fc29bec'));
         const data = await response.json();
         if (data.users) {
           setUsers(data.users.map((u: any) => ({

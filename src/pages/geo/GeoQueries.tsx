@@ -2,6 +2,7 @@ import { useState, useMemo, FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { geoApi, GeoQuery, GeoQueryCategory, GeoQueryIntent } from '@/lib/geo/api';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -19,6 +20,8 @@ type SortKey = 'newest' | 'sov_low' | 'sov_high' | 'losing';
 export default function GeoQueries() {
   const qc = useQueryClient();
   const [days] = useState(14);
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<GeoQuery | null>(null);
@@ -33,8 +36,8 @@ export default function GeoQueries() {
   const [sort, setSort] = useState<SortKey>('newest');
 
   const { data, isLoading } = useQuery({
-    queryKey: ['geo-queries', days],
-    queryFn: () => geoApi.queries.list(days),
+    queryKey: ['geo-queries', days, page],
+    queryFn: () => geoApi.queries.list(days, pageSize, page * pageSize),
   });
 
   const createMut = useMutation({
@@ -77,6 +80,32 @@ export default function GeoQueries() {
   };
 
   const queries = data?.queries || [];
+  const total = data?.total ?? queries.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const exportCSV = () => {
+    const header = 'Текст,Категория,Интент,Язык,Активен,SOV%,Свои,Конкуренты,Тренд,Ответов,Последний опрос';
+    const rows = queries.map((q) => [
+      `"${(q.text || '').replace(/"/g, '""')}"`,
+      q.category || '',
+      q.intent || '',
+      q.language,
+      q.is_active ? 'Да' : 'Нет',
+      q.metrics?.sov ?? 0,
+      q.metrics?.own_mentions ?? 0,
+      q.metrics?.competitor_mentions ?? 0,
+      q.metrics?.trend ?? '',
+      q.responses_count,
+      q.last_polled ? new Date(q.last_polled).toISOString() : '',
+    ].join(','));
+    const csv = [header, ...rows].join('\n');
+    const BOM = '\uFEFF';
+    const blob = new Blob([BOM + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `geo-queries-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  };
 
   // Сводка-метрики сверху
   const summary = useMemo(() => {
@@ -145,6 +174,9 @@ export default function GeoQueries() {
           <Button variant="outline" onClick={() => setGapsOpen(true)}>
             <Icon name="Swords" size={16} className="mr-2" />
             Анализ конкурентов
+          </Button>
+          <Button variant="ghost" size="sm" onClick={exportCSV} disabled={queries.length === 0} title="Экспорт CSV">
+            <Icon name="Download" size={16} />
           </Button>
           <Button variant="outline" onClick={() => setOpen(true)}>
             <Icon name="Plus" size={16} className="mr-2" />
@@ -266,7 +298,7 @@ export default function GeoQueries() {
       </Dialog>
 
       {isLoading ? (
-        <div className="text-slate-500">Загрузка…</div>
+        <div className="space-y-2"><Skeleton className="h-20 w-full rounded-xl" /><Skeleton className="h-20 w-full rounded-xl" /><Skeleton className="h-20 w-full rounded-xl" /><Skeleton className="h-20 w-full rounded-xl" /><Skeleton className="h-20 w-full rounded-xl" /></div>
       ) : queries.length === 0 ? (
         <EmptyState onAI={() => setSuggestOpen(true)} onBulk={() => setBulkOpen(true)} onManual={() => setOpen(true)} />
       ) : filtered.length === 0 ? (
@@ -289,6 +321,20 @@ export default function GeoQueries() {
               onChangeIntent={(id, intent) => updateMut.mutate({ id, intent })}
             />
           ))}
+        </div>
+      )}
+
+      {totalPages > 1 && filtered.length > 0 && (
+        <div className="flex items-center justify-center gap-2 mt-4">
+          <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+            <Icon name="ChevronLeft" size={14} />
+          </Button>
+          <span className="text-xs text-slate-500 px-2">
+            {page * pageSize + 1}–{Math.min((page + 1) * pageSize, total)} из {total}
+          </span>
+          <Button variant="outline" size="sm" disabled={page >= totalPages - 1} onClick={() => setPage((p) => p + 1)}>
+            <Icon name="ChevronRight" size={14} />
+          </Button>
         </div>
       )}
 

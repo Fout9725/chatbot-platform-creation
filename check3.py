@@ -1,0 +1,14 @@
+import paramiko
+host = '89.108.88.107'
+user = 'root'
+password = '1kgNJu7zHsk9F2Kj'
+client = paramiko.SSHClient()
+client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+client.connect(host, username=user, password=password, timeout=10)
+print("=== WG SHOW ===")
+stdin, stdout, stderr = client.exec_command('wg show')
+print(stdout.read().decode()[:500])
+print("=== CURL TEST ===")
+stdin, stdout, stderr = client.exec_command('curl -4 -o /dev/null -s -w "%{http_code}" --connect-timeout 5 http://10.0.0.2:8080/')
+print(f"http://10.0.0.2:8080/ => {stdout.read().decode().strip()}")
+client.close()

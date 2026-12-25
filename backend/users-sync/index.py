@@ -32,7 +32,7 @@ def handle_register(cur, conn, body_data: dict) -> Dict[str, Any]:
     if len(password) < 6:
         return make_response(400, {'error': 'Password must be at least 6 characters'})
 
-    cur.execute('SELECT id FROM users WHERE email = %s', (email,))
+    cur.execute('SELECT id FROM platform_users WHERE email = %s', (email,))
     existing = cur.fetchone()
     if existing:
         return make_response(409, {'error': 'User with this email already exists'})
@@ -40,7 +40,7 @@ def handle_register(cur, conn, body_data: dict) -> Dict[str, Any]:
     password_hash = password if len(password) == 64 else hashlib.sha256(password.encode('utf-8')).hexdigest()
 
     cur.execute(
-        "INSERT INTO users (email, full_name, role, plan_type, password_hash) "
+        "INSERT INTO platform_users (email, full_name, role, plan_type, password_hash) "
         "VALUES (%s, %s, %s, %s, %s) "
         "RETURNING id, email, full_name, role, plan_type, avatar_url, created_at",
         (email, name, 'user', 'free', password_hash)
@@ -71,7 +71,7 @@ def handle_login(cur, body_data: dict) -> Dict[str, Any]:
         return make_response(400, {'error': 'Password is required'})
 
     cur.execute(
-        'SELECT id, email, full_name, role, plan_type, avatar_url, password_hash, created_at FROM users WHERE email = %s',
+        'SELECT id, email, full_name, role, plan_type, avatar_url, password_hash, created_at FROM platform_users WHERE email = %s',
         (login_id,)
     )
     user_row = cur.fetchone()
@@ -113,7 +113,7 @@ def handle_sync(cur, conn, body_data: dict) -> Dict[str, Any]:
         return make_response(400, {'error': 'Email is required'})
 
     cur.execute(
-        "INSERT INTO users (email, full_name, role, plan_type, avatar_url) VALUES (%s, %s, %s, %s, %s) "
+        "INSERT INTO platform_users (email, full_name, role, plan_type, avatar_url) VALUES (%s, %s, %s, %s, %s) "
         "ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name, role = EXCLUDED.role, plan_type = EXCLUDED.plan_type, avatar_url = EXCLUDED.avatar_url "
         "RETURNING id, avatar_url",
         (email, name, role, plan, avatar)
@@ -154,12 +154,12 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         cur = conn.cursor(cursor_factory=RealDictCursor)
 
         if method == 'GET':
-            cur.execute('SELECT * FROM users ORDER BY created_at DESC')
-            users = cur.fetchall()
+            cur.execute('SELECT * FROM platform_users ORDER BY created_at DESC')
+            platform_users = cur.fetchall()
 
-            users_list = []
-            for user in users:
-                users_list.append({
+            platform_users_list = []
+            for user in platform_users:
+                platform_users_list.append({
                     'id': user['id'],
                     'email': user['email'],
                     'name': user.get('full_name', 'Пользователь'),
@@ -172,7 +172,7 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             cur.close()
             conn.close()
 
-            return make_response(200, {'users': users_list, 'total': len(users_list)})
+            return make_response(200, {'users': platform_users_list, 'total': len(platform_users_list)})
 
         if method == 'POST':
             body_data = json.loads(event.get('body', '{}'))

@@ -38,20 +38,23 @@ def handler(event, context):
             "body": json.dumps({"error": "QUALIFIER_BOT_TOKEN not set"}),
         }
 
+    tg_proxy = os.environ.get('TG_PROXY_URL', 'https://intellect-pro.online/tg-proxy')
+    api_base = f"{tg_proxy}/bot{BOT_TOKEN}"
+
     resp = requests.post(
-        f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook",
+        f"{api_base}/setWebhook",
         json={"url": webhook_url},
         timeout=10,
     )
     result = resp.json()
 
     delete_commands = requests.post(
-        f"https://api.telegram.org/bot{BOT_TOKEN}/deleteMyCommands",
+        f"{api_base}/deleteMyCommands",
         timeout=10,
     )
 
     set_commands = requests.post(
-        f"https://api.telegram.org/bot{BOT_TOKEN}/setMyCommands",
+        f"{api_base}/setMyCommands",
         json={
             "commands": [
                 {"command": "start", "description": "Запустить бота"},

@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useGeoAuth } from '@/contexts/GeoAuthContext';
 import Icon from '@/components/ui/icon';
@@ -11,24 +11,50 @@ const NAV = [
   { to: '/geo/brands', label: 'Бренды', icon: 'Tag' },
   { to: '/geo/content', label: 'Контент', icon: 'FileText' },
   { to: '/geo/publications', label: 'Публикации', icon: 'Send' },
+  { to: '/geo/sources', label: 'Источники', icon: 'Link' },
+  { to: '/geo/recommendations', label: 'Рекомендации', icon: 'ListChecks' },
+  { to: '/geo/tracking', label: 'AI-трекинг', icon: 'Sparkles' },
+
   { to: '/geo/guide', label: 'Гайд', icon: 'BookOpen' },
+  { to: '/geo/pricing', label: 'Тарифы', icon: 'CreditCard' },
+  { to: '/geo/partner', label: 'Партнёрство', icon: 'Users' },
   { to: '/geo/settings', label: 'Настройки', icon: 'Settings' },
 ];
 
 export default function GeoLayout({ children }: { children: ReactNode }) {
   const { user, logout } = useGeoAuth();
   const navigate = useNavigate();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const onLogout = () => {
     logout();
     navigate('/geo/login');
   };
 
+  const closeSidebar = () => setSidebarOpen(false);
+
   return (
     <div className="min-h-screen flex bg-slate-50">
-      <aside className="w-64 bg-white border-r flex flex-col">
-        <div className="p-6 border-b">
-          <Link to="/geo" className="flex items-center gap-2">
+      {/* Mobile overlay */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/30 z-30 md:hidden"
+          onClick={closeSidebar}
+          role="dialog"
+          aria-label="Закрыть меню"
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        className={`
+          fixed md:static inset-y-0 left-0 z-40 w-64 bg-white border-r flex flex-col
+          transition-transform duration-200 ease-in-out
+          ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+        `}
+      >
+        <div className="flex items-center justify-between p-4 border-b md:p-6">
+          <Link to="/geo" className="flex items-center gap-2" onClick={closeSidebar}>
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center">
               <Icon name="Sparkles" size={20} className="text-white" />
             </div>
@@ -37,6 +63,13 @@ export default function GeoLayout({ children }: { children: ReactNode }) {
               <div className="text-xs text-slate-500">Упоминания в ИИ</div>
             </div>
           </Link>
+          <button
+            onClick={closeSidebar}
+            className="md:hidden p-1 text-slate-400 hover:text-slate-600"
+            aria-label="Закрыть меню"
+          >
+            <Icon name="X" size={20} />
+          </button>
         </div>
 
         <div className="pt-3">
@@ -49,6 +82,7 @@ export default function GeoLayout({ children }: { children: ReactNode }) {
               key={n.to}
               to={n.to}
               end={n.end}
+              onClick={closeSidebar}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition ${
                   isActive
@@ -71,6 +105,7 @@ export default function GeoLayout({ children }: { children: ReactNode }) {
           <Link
             to="/"
             className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition mb-1"
+            onClick={closeSidebar}
           >
             <Icon name="Home" size={16} />
             На главную
@@ -82,7 +117,17 @@ export default function GeoLayout({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <main className="flex-1 overflow-auto">{children}</main>
+      {/* Main */}
+      <main className="flex-1 overflow-auto min-w-0">
+        {/* Mobile top bar with hamburger */}
+        <div className="sticky top-0 z-20 md:hidden flex items-center gap-3 bg-white border-b px-4 py-3">
+          <button onClick={() => setSidebarOpen(true)} className="p-1 text-slate-600" aria-label="Открыть меню">
+            <Icon name="Menu" size={22} />
+          </button>
+          <div className="font-bold text-sm">GEO Factory</div>
+        </div>
+        {children}
+      </main>
     </div>
   );
 }

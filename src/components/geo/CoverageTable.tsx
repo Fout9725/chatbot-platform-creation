@@ -129,87 +129,51 @@ export default function CoverageTable({ rows }: { rows: GeoCoverageRow[] }) {
 
   return (
     <TooltipProvider delayDuration={150}>
-      {/* Сводка сверху — пользователь сразу видит «общую температуру» */}
-      <div className="mb-4 bg-gradient-to-br from-indigo-50 to-white border border-indigo-100 rounded-xl p-4">
-        <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
-          <div>
-            <div className="text-xs uppercase tracking-wide text-slate-500 font-medium mb-0.5">
-              Покрытие запросов
-            </div>
-            <div className="text-2xl font-bold text-slate-900">
-              {coveredPct}%
-              <span className="text-sm text-slate-500 font-normal ml-2">
-                запросов с упоминанием бренда
-              </span>
-            </div>
+      {/* Сводка — компактно */}
+      <div className="mb-3 bg-gradient-to-br from-indigo-50 to-white border border-indigo-100 rounded-xl p-3">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="text-lg font-bold text-slate-900 leading-tight">
+            {coveredPct}%
+            <span className="text-xs text-slate-500 font-normal ml-1.5">
+              запросов с брендом
+            </span>
           </div>
-          <div className="flex items-center gap-3 text-xs">
-            <LegendDot color="bg-emerald-500" label="Вы везде" value={counts.covered} />
+          <div className="flex items-center gap-1.5 text-[10px]">
+            <LegendDot color="bg-emerald-500" label="Везде" value={counts.covered} />
             <LegendDot color="bg-amber-500" label="Частично" value={counts.partial} />
-            <LegendDot color="bg-rose-500" label="Без бренда" value={counts.missed} />
+            <LegendDot color="bg-rose-500" label="Нет" value={counts.missed} />
             <LegendDot color="bg-slate-300" label="Не опрошен" value={counts.unpolled} />
           </div>
         </div>
-        {/* Прогресс-бар */}
-        <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden flex">
+        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
           {counts.covered > 0 && (
-            <div
-              className="bg-emerald-500"
-              style={{ width: `${(counts.covered / counts.all) * 100}%` }}
-              title={`Вы везде: ${counts.covered}`}
-            />
+            <div className="bg-emerald-500" style={{ width: `${(counts.covered / counts.all) * 100}%` }} title={`Вы везде: ${counts.covered}`} />
           )}
           {counts.partial > 0 && (
-            <div
-              className="bg-amber-500"
-              style={{ width: `${(counts.partial / counts.all) * 100}%` }}
-              title={`Частично: ${counts.partial}`}
-            />
+            <div className="bg-amber-500" style={{ width: `${(counts.partial / counts.all) * 100}%` }} title={`Частично: ${counts.partial}`} />
           )}
           {counts.missed > 0 && (
-            <div
-              className="bg-rose-500"
-              style={{ width: `${(counts.missed / counts.all) * 100}%` }}
-              title={`Без бренда: ${counts.missed}`}
-            />
+            <div className="bg-rose-500" style={{ width: `${(counts.missed / counts.all) * 100}%` }} title={`Без бренда: ${counts.missed}`} />
           )}
           {counts.unpolled > 0 && (
-            <div
-              className="bg-slate-300"
-              style={{ width: `${(counts.unpolled / counts.all) * 100}%` }}
-              title={`Не опрошен: ${counts.unpolled}`}
-            />
+            <div className="bg-slate-300" style={{ width: `${(counts.unpolled / counts.all) * 100}%` }} title={`Не опрошен: ${counts.unpolled}`} />
           )}
         </div>
       </div>
 
       {/* Подсказка про запросы без бренда */}
       {counts.missed > 0 && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 flex gap-3">
-          <Icon name="Lightbulb" size={20} className="text-amber-600 flex-shrink-0 mt-0.5" />
-          <div className="text-sm text-amber-900 space-y-2 min-w-0">
-            <p>
-              <b>Запросы без бренда ({counts.missed}).</b> Нейросети ответили, но ваш бренд не упомянули.
-              Попробуйте переформулировать запрос конкретнее — добавить город, нишу или формат покупки.
-            </p>
-            <details className="text-xs text-amber-800">
-              <summary className="cursor-pointer hover:text-amber-900 font-medium">
-                Показать примеры формулировок
-              </summary>
-              <ul className="list-disc list-inside space-y-1 mt-2">
-                <li>«Магазины электротоваров в [вашем городе]»</li>
-                <li>«Где купить розетки оптом в России»</li>
-                <li>«Лучший интернет-магазин кабеля и проводов»</li>
-                <li>«Поставщики электротехники для электриков»</li>
-              </ul>
-            </details>
+        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 flex gap-2">
+          <Icon name="Lightbulb" size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-900 min-w-0">
+            <p><b>Запросы без бренда ({counts.missed}).</b> Переформулируйте конкретнее — город, ниша, формат.</p>
           </div>
         </div>
       )}
 
       {/* Фильтры + поиск */}
-      <div className="flex items-center gap-2 mb-4 flex-wrap">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <div className="flex items-center gap-1 flex-wrap">
           {FILTERS.map((f) => {
             const c = counts[f.id];
             const active = filter === f.id;
@@ -219,7 +183,7 @@ export default function CoverageTable({ rows }: { rows: GeoCoverageRow[] }) {
                 key={f.id}
                 onClick={() => !disabled && setFilter(f.id)}
                 disabled={disabled}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border transition-colors ${
                   active
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : disabled
@@ -227,13 +191,9 @@ export default function CoverageTable({ rows }: { rows: GeoCoverageRow[] }) {
                       : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
                 }`}
               >
-                <Icon name={f.icon} size={11} />
+                <Icon name={f.icon} size={10} />
                 {f.label}
-                <span
-                  className={`text-[10px] px-1 rounded-full ${
-                    active ? 'bg-white/25' : disabled ? 'bg-slate-100' : 'bg-slate-100'
-                  }`}
-                >
+                <span className={`text-[10px] px-1 rounded-full ${active ? 'bg-white/25' : 'bg-slate-100'}`}>
                   {c}
                 </span>
               </button>
@@ -241,74 +201,46 @@ export default function CoverageTable({ rows }: { rows: GeoCoverageRow[] }) {
           })}
         </div>
         <div className="ml-auto relative">
-          <Icon
-            name="Search"
-            size={13}
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
-          />
+          <Icon name="Search" size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Поиск по запросам…"
-            className="pl-7 pr-3 py-1.5 text-xs border rounded-full w-56 outline-none focus:border-indigo-400"
+            placeholder="Поиск…"
+            className="pl-6 pr-2.5 py-1 text-[11px] border rounded-full w-40 outline-none focus:border-indigo-400"
           />
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="text-center py-8 bg-slate-50 rounded-xl text-sm text-slate-400">
-          <Icon name="FilterX" size={24} className="mx-auto mb-2 text-slate-300" />
-          Ничего не нашлось под этот фильтр
+        <div className="text-center py-6 bg-slate-50 rounded-xl text-xs text-slate-400">
+          <Icon name="FilterX" size={20} className="mx-auto mb-1 text-slate-300" />
+          Ничего не нашлось
         </div>
       ) : (
         <>
-          {/* Desktop — таблица. Mobile — карточки */}
-          <div className="hidden md:block bg-white border rounded-xl overflow-hidden">
-            <table className="w-full text-sm">
+          {/* Desktop — таблица с горизонтальным скроллом */}
+          <div className="hidden md:block bg-white border rounded-xl overflow-x-auto">
+            <table className="w-full text-xs">
               <thead>
-                <tr className="text-left text-xs text-slate-500 bg-slate-50 border-b">
-                  <th className="py-2.5 px-3 font-medium">Статус и запрос</th>
-                  <th className="py-2.5 px-3 font-medium text-center">
+                <tr className="text-left text-[10px] text-slate-500 bg-slate-50 border-b">
+                  <th className="py-2 px-2 font-medium">Статус и запрос</th>
+                  <th className="py-2 px-2 font-medium text-center whitespace-nowrap">
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="cursor-help inline-flex items-center gap-1">
                           Покрытие
-                          <Icon name="HelpCircle" size={11} className="text-slate-400" />
+                          <Icon name="HelpCircle" size={10} className="text-slate-400" />
                         </span>
                       </TooltipTrigger>
-                      <TooltipContent className="text-xs max-w-[220px]">
-                        Доля ответов, где упомянули ваш бренд (свои упоминания / всего ответов)
+                      <TooltipContent className="text-[10px] max-w-[200px]">
+                        Доля ответов с вашим брендом
                       </TooltipContent>
                     </Tooltip>
                   </th>
-                  <th className="py-2.5 px-3 font-medium text-center">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="cursor-help inline-flex items-center gap-1">
-                          Свои
-                          <Icon name="HelpCircle" size={11} className="text-slate-400" />
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent className="text-xs max-w-[200px]">
-                        Сколько раз LLM упомянули ваш бренд
-                      </TooltipContent>
-                    </Tooltip>
-                  </th>
-                  <th className="py-2.5 px-3 font-medium text-center">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="cursor-help inline-flex items-center gap-1">
-                          Конкуренты
-                          <Icon name="HelpCircle" size={11} className="text-slate-400" />
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent className="text-xs max-w-[200px]">
-                        Сколько раз LLM упомянули конкурентов
-                      </TooltipContent>
-                    </Tooltip>
-                  </th>
-                  <th className="py-2.5 px-3 font-medium text-right">Опрошен</th>
+                  <th className="py-2 px-2 font-medium text-center">Свои</th>
+                  <th className="py-2 px-2 font-medium text-center">Конк.</th>
+                  <th className="py-2 px-2 font-medium text-right">Опрошен</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -319,94 +251,44 @@ export default function CoverageTable({ rows }: { rows: GeoCoverageRow[] }) {
                     : 0;
                   return (
                     <tr key={r.query_id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-3 max-w-md">
-                        <div className="flex items-start gap-2.5">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <span
-                                className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full whitespace-nowrap mt-0.5 ${meta.bg} ${meta.text}`}
-                              >
-                                <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
-                                {meta.label}
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent className="text-xs max-w-[240px]">
-                              {meta.hint}
-                            </TooltipContent>
-                          </Tooltip>
-                          <span
-                            className="text-slate-800 leading-snug line-clamp-2"
-                            title={r.text}
-                          >
+                      <td className="py-2 px-2 min-w-[160px]">
+                        <div className="flex items-start gap-1.5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full whitespace-nowrap mt-0.5 ${meta.bg} ${meta.text}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
+                            {meta.label}
+                          </span>
+                          <span className="text-slate-800 leading-snug line-clamp-2" title={r.text}>
                             {r.text}
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-3 w-44">
+                      <td className="py-2 px-2 w-32">
                         {r.responses ? (
-                          <div className="flex items-center gap-2">
-                            <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full ${
-                                  r._status === 'covered'
-                                    ? 'bg-emerald-500'
-                                    : r._status === 'partial'
-                                      ? 'bg-amber-500'
-                                      : 'bg-rose-400'
-                                }`}
-                                style={{ width: `${pct}%` }}
-                              />
+                          <div className="flex items-center gap-1.5">
+                            <div className="flex-1 h-1 bg-slate-100 rounded-full overflow-hidden">
+                              <div className={`h-full ${r._status === 'covered' ? 'bg-emerald-500' : r._status === 'partial' ? 'bg-amber-500' : 'bg-rose-400'}`} style={{ width: `${pct}%` }} />
                             </div>
-                            <span
-                              className={`text-xs font-medium w-10 text-right ${
-                                r._status === 'covered'
-                                  ? 'text-emerald-700'
-                                  : r._status === 'partial'
-                                    ? 'text-amber-700'
-                                    : 'text-rose-700'
-                              }`}
-                            >
+                            <span className={`text-[10px] font-medium w-8 text-right ${r._status === 'covered' ? 'text-emerald-700' : r._status === 'partial' ? 'text-amber-700' : 'text-rose-700'}`}>
                               {pct}%
                             </span>
                           </div>
                         ) : (
-                          <span className="text-xs text-slate-400 italic">—</span>
+                          <span className="text-[10px] text-slate-400 italic">—</span>
                         )}
-                        <div className="text-[10px] text-slate-400 mt-0.5">
-                          {r.own_mentions} из {r.responses} ответов
-                        </div>
+                        <div className="text-[9px] text-slate-400">{r.own_mentions} из {r.responses}</div>
                       </td>
-                      <td className="py-3 px-3 text-center">
-                        <span
-                          className={`inline-block min-w-[2rem] font-semibold ${
-                            r.own_mentions > 0 ? 'text-emerald-600' : 'text-slate-300'
-                          }`}
-                        >
+                      <td className="py-2 px-2 text-center">
+                        <span className={`font-semibold ${r.own_mentions > 0 ? 'text-emerald-600' : 'text-slate-300'}`}>
                           {r.own_mentions}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-center">
-                        <span
-                          className={`inline-block min-w-[2rem] ${
-                            r.competitor_mentions > 0
-                              ? 'text-slate-700 font-medium'
-                              : 'text-slate-300'
-                          }`}
-                        >
+                      <td className="py-2 px-2 text-center">
+                        <span className={`${r.competitor_mentions > 0 ? 'text-slate-700 font-medium' : 'text-slate-300'}`}>
                           {r.competitor_mentions}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-right">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="text-xs text-slate-500 cursor-help">
-                              {timeAgo(r.last_polled)}
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent className="text-xs">
-                            {formatDate(r.last_polled)}
-                          </TooltipContent>
-                        </Tooltip>
+                      <td className="py-2 px-2 text-right">
+                        <span className="text-[10px] text-slate-500">{timeAgo(r.last_polled)}</span>
                       </td>
                     </tr>
                   );
@@ -415,62 +297,32 @@ export default function CoverageTable({ rows }: { rows: GeoCoverageRow[] }) {
             </table>
           </div>
 
-          {/* Mobile карточки */}
-          <div className="md:hidden space-y-2">
+          {/* Mobile — компактные карточки */}
+          <div className="md:hidden space-y-1.5">
             {filtered.map((r) => {
               const meta = STATUS_META[r._status];
-              const pct = r.responses
-                ? Math.round((r.own_mentions / r.responses) * 100)
-                : 0;
+              const pct = r.responses ? Math.round((r.own_mentions / r.responses) * 100) : 0;
               return (
-                <div
-                  key={r.query_id}
-                  className="bg-white border rounded-xl p-3 space-y-2"
-                >
-                  <div className="flex items-start gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full whitespace-nowrap mt-0.5 ${meta.bg} ${meta.text}`}
-                    >
+                <div key={r.query_id} className="bg-white border rounded-lg p-2.5 space-y-1.5">
+                  <div className="flex items-start gap-1.5">
+                    <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full whitespace-nowrap mt-0.5 ${meta.bg} ${meta.text}`}>
                       <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
                       {meta.label}
                     </span>
-                    <span className="text-sm text-slate-800 leading-snug flex-1">
-                      {r.text}
-                    </span>
+                    <span className="text-xs text-slate-800 leading-snug flex-1">{r.text}</span>
                   </div>
                   {r.responses > 0 && (
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full ${
-                            r._status === 'covered'
-                              ? 'bg-emerald-500'
-                              : r._status === 'partial'
-                                ? 'bg-amber-500'
-                                : 'bg-rose-400'
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex-1 h-1 bg-slate-100 rounded-full overflow-hidden">
+                        <div className={`h-full ${r._status === 'covered' ? 'bg-emerald-500' : r._status === 'partial' ? 'bg-amber-500' : 'bg-rose-400'}`} style={{ width: `${pct}%` }} />
                       </div>
-                      <span className="text-xs text-slate-600 font-medium">{pct}%</span>
+                      <span className="text-[10px] text-slate-600 font-medium">{pct}%</span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between text-xs text-slate-500">
-                    <div className="flex items-center gap-3">
-                      <span>
-                        Свои:{' '}
-                        <b
-                          className={
-                            r.own_mentions > 0 ? 'text-emerald-600' : 'text-slate-400'
-                          }
-                        >
-                          {r.own_mentions}
-                        </b>
-                      </span>
-                      <span>
-                        Конкуренты:{' '}
-                        <b className="text-slate-700">{r.competitor_mentions}</b>
-                      </span>
+                  <div className="flex items-center justify-between text-[10px] text-slate-500">
+                    <div className="flex items-center gap-2">
+                      <span>Свои: <b className={r.own_mentions > 0 ? 'text-emerald-600' : 'text-slate-400'}>{r.own_mentions}</b></span>
+                      <span>Конк.: <b className="text-slate-700">{r.competitor_mentions}</b></span>
                     </div>
                     <span>{timeAgo(r.last_polled)}</span>
                   </div>
@@ -486,9 +338,8 @@ export default function CoverageTable({ rows }: { rows: GeoCoverageRow[] }) {
 
 function LegendDot({ color, label, value }: { color: string; label: string; value: number }) {
   return (
-    <span className="inline-flex items-center gap-1 text-slate-600">
-      <span className={`w-2 h-2 rounded-full ${color}`} />
-      <span className="text-slate-500">{label}:</span>
+    <span className="inline-flex items-center gap-0.5 text-slate-600" title={label}>
+      <span className={`w-1.5 h-1.5 rounded-full ${color}`} />
       <b className="text-slate-800">{value}</b>
     </span>
   );

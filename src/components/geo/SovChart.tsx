@@ -5,10 +5,11 @@ type Point = Record<string, number | string>;
 
 const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#84cc16', '#ec4899'];
 
-export default function SovChart({ trend, brands }: { trend: Point[]; brands: Brand[] }) {
+export default function SovChart({ trend, brands, height }: { trend: Point[]; brands: Brand[]; height?: string }) {
+  const cls = height || 'h-72';
   if (!trend.length || !brands.length) {
     return (
-      <div className="h-72 flex items-center justify-center text-slate-400 text-sm">
+      <div className={`${cls} flex items-center justify-center text-slate-400 text-sm`}>
         Пока нет данных. Запустите опрос на странице «Запросы».
       </div>
     );
@@ -16,7 +17,7 @@ export default function SovChart({ trend, brands }: { trend: Point[]; brands: Br
   const sorted = [...brands].sort((a, b) => Number(b.is_own) - Number(a.is_own));
 
   return (
-    <div className="h-72">
+    <div className={cls}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={trend} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />

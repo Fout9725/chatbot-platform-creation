@@ -39,9 +39,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
       return;
     }
     try {
-      await login(email, password);
-      const savedUser = localStorage.getItem('user');
-      const userData = savedUser ? JSON.parse(savedUser) : null;
+      const userData = await login(email, password);
       toast({ title: 'Добро пожаловать!', description: 'Вы успешно вошли в систему' });
       onClose();
       if (userData && userData.role === 'admin') navigate('/admin');

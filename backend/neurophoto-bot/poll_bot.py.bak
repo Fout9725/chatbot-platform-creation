@@ -1,0 +1,156 @@
+"""
+Neurophoto-bot polling mode: periodically fetches updates via tg-proxy.
+No webhook needed - works even when Telegram API is blocked from local network.
+"""
+import json
+import os
+import sys
+import time
+import urllib.request
+import urllib.error
+import ssl
+import logging
+import importlib.util
+from pathlib import Path
+
+# Load .env
+env_path = Path(r'D:\WebApps\chatbot-platform\.env')
+if env_path.exists():
+    with open(env_path) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                os.environ.setdefault(k.strip(), v.strip())
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
+log = logging.getLogger('neurophoto-poll')
+
+_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+
+BOT_TOKEN = os.environ.get('NEUROPHOTO_BOT_TOKEN', '8257588939:AAEYZYndyra3FLca5VpIFRkk8gHH1GGd48w')
+TAG_PROXY = 'https://intellect-pro.online/tg-proxy'
+POLL_INTERVAL = 2  # seconds between polls
+last_update_id = 0
+
+# Load the bot handler module
+HANDLER_PATH = r'D:\WebApps\chatbot-platform\backend\neurophoto-bot\index.py'
+
+
+def load_handler():
+    """Load the handler function from the bot module."""
+    spec = importlib.util.spec_from_file_location('neurophoto_bot', HANDLER_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, r'D:\WebApps\chatbot-platform\backend\shared')
+    sys.path.insert(0, r'D:\WebApps\chatbot-platform\backend\neurophoto-bot')
+    spec.loader.exec_module(mod)
+    return mod.handler
+
+
+class SimpleContext:
+    function_name = 'neurophoto-poll'
+    function_version = '1.0'
+    request_id = 'poll'
+
+    def __init__(self, rid=None):
+        self.request_id = rid or f'poll-{int(time.time())}'
+
+
+def tg_api(method, data=None):
+    """Call tg-proxy API."""
+    url = f'{TAG_PROXY}/bot{BOT_TOKEN}/{method}'
+    headers = {'User-Agent': _UA}
+    if data:
+        payload = json.dumps(data).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+        req = urllib.request.Request(url, data=payload, headers=headers)
+    else:
+        req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15, context=ctx) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+    except Exception as e:
+        log.error(f'tg_api {method}: {e}')
+        return None
+
+
+def delete_webhook():
+    """Delete webhook to switch to polling."""
+    result = tg_api('deleteWebhook', {'drop_pending_updates': True})
+    log.info(f'deleteWebhook: {result}')
+    return result
+
+
+def poll_forever(handler):
+    """Main polling loop."""
+    global last_update_id
+    log.info('Starting neurophoto-bot polling (tg-proxy)')
+
+    while True:
+        try:
+            params = {'timeout': 10, 'allowed_updates': ['message', 'callback_query']}
+            if last_update_id:
+                params['offset'] = last_update_id + 1
+
+            result = tg_api('getUpdates', params)
+            if not result or not result.get('ok'):
+                time.sleep(POLL_INTERVAL)
+                continue
+
+            updates = result.get('result', [])
+            for update in updates:
+                update_id = update.get('update_id', 0)
+                if update_id <= last_update_id:
+                    continue
+                last_update_id = update_id
+
+                # Process update through the bot's handler
+                event = {
+                    'httpMethod': 'POST',
+                    'body': json.dumps(update),
+                    'queryStringParameters': {},
+                    'headers': {'Content-Type': 'application/json'},
+                    'isBase64Encoded': False,
+                    'requestContext': {'identity': {'sourceIp': '127.0.0.1'}}
+                }
+                try:
+                    result = handler(event, SimpleContext(rid=f'poll-{update_id}'))
+                    log.info(f'Update {update_id}: status={result.get("statusCode", 200)}')
+                except Exception as e:
+                    log.error(f'Update {update_id} handler error: {e}')
+
+        except Exception as e:
+            log.error(f'Poll error: {e}')
+            time.sleep(POLL_INTERVAL * 2)
+
+
+def main():
+    log.info('Loading neurophoto-bot handler...')
+    handler = load_handler()
+    log.info('Handler loaded successfully')
+
+    # Add file handler for persistent logs
+    log_path = Path(r'D:\WebApps\chatbot-platform\neurophoto-poll.log')
+    fh = logging.FileHandler(str(log_path), encoding='utf-8')
+    fh.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(message)s'))
+    log.addHandler(fh)
+
+    delete_webhook()
+    time.sleep(1)
+
+    log.info(f'Polling every {POLL_INTERVAL}s via {TAG_PROXY}')
+    poll_forever(handler)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as e:
+        log.critical(f'Fatal error: {e}')
+        # Auto-restart after 5 seconds
+        time.sleep(5)
+        log.info('Restarting...')
+        os.execv(sys.executable, [sys.executable] + sys.argv)

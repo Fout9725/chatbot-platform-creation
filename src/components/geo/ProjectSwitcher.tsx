@@ -12,7 +12,7 @@ import { toast } from '@/hooks/use-toast';
 
 export default function ProjectSwitcher() {
   const qc = useQueryClient();
-  const { projects, current, currentId, switchProject, reload } = useGeoProject();
+  const { projects, current, currentId, loading, error, switchProject, reload } = useGeoProject();
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -57,7 +57,9 @@ export default function ProjectSwitcher() {
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-xs text-slate-400 leading-none mb-0.5">Проект</div>
-            <div className="text-sm font-medium truncate">{current?.name || 'Загрузка…'}</div>
+            <div className="text-sm font-medium truncate">
+              {loading ? 'Загрузка…' : error ? 'Ошибка загрузки' : current?.name || 'Нет проектов'}
+            </div>
           </div>
           <Icon name="ChevronsUpDown" size={14} className="text-slate-400 flex-shrink-0" />
         </button>

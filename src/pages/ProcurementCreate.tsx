@@ -8,7 +8,8 @@ import { Label } from '@/components/ui/label';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
 
-const API_URL = 'https://functions.poehali.dev/3d3dea39-efc8-43ac-a7fa-26bb2c1f94dd';
+import { getApiUrl } from '@/config/api';
+const API_URL = getApiUrl('procurement-bot');
 const OWNER_ID = 'default-user';
 
 const ProcurementCreate = () => {

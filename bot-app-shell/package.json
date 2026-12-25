@@ -1,0 +1,26 @@
+{
+  "name": "intellectpro-bot-app",
+  "version": "1.0.0",
+  "description": "Нативная оболочка «ИнтеллектПро Бот» для Android и iOS: стартовая страница спрашивает ссылку/ID бота и переводит WebView на сайт.",
+  "private": true,
+  "scripts": {
+    "init:android": "npx cap add android",
+    "sync": "npx cap sync",
+    "open:android": "npx cap open android",
+    "build:apk": "cd android && gradlew assembleDebug",
+    "add:ios": "npx cap add ios",
+    "sync:ios": "npx cap sync ios",
+    "open:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor-community/speech-recognition": "^6.0.0",
+    "@capacitor-community/text-to-speech": "^6.0.0",
+    "@capacitor/android": "^7.4.0",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/core": "^7.4.0",
+    "@capacitor/ios": "^7.4.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.0"
+  }
+}

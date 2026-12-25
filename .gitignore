@@ -23,3 +23,14 @@ dist-ssr
 *.sln
 *.sw?
 builds
+
+# Environment files
+.env
+.env.local
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+.venv/

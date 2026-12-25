@@ -48,7 +48,7 @@ if [ -z "$FUNCTION_ID" ]; then
     echo "Список доступных функций:"
     yc serverless function list
     echo ""
-    echo "Используйте URL функции напрямую: https://functions.poehali.dev/6937f818-f5ef-4075-afb4-48594cb1a442"
+    echo "Используйте URL функции напрямую: https://functions.intellect-pro.online/6937f818-f5ef-4075-afb4-48594cb1a442"
     echo ""
     read -p "Создать триггер с прямым URL? (y/n): " -n 1 -r
     echo
@@ -122,7 +122,7 @@ if [ "$USE_WEBHOOK" = true ]; then
         --invoke-function-service-account-id "$SERVICE_ACCOUNT_ID" \
         --invoke-http \
         --http-method POST \
-        --http-url "https://functions.poehali.dev/6937f818-f5ef-4075-afb4-48594cb1a442"
+        --http-url "https://functions.intellect-pro.online/6937f818-f5ef-4075-afb4-48594cb1a442"
 else
     # Создаём триггер с function ID
     yc serverless trigger create timer \

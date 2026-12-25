@@ -110,7 +110,7 @@ def create_trigger(sa_id):
         f'--invoke-function-service-account-id {sa_id} '
         f'--invoke-http '
         f'--http-method POST '
-        f'--http-url "https://functions.poehali.dev/6937f818-f5ef-4075-afb4-48594cb1a442"'
+        f'--http-url "https://functions.intellect-pro.online/6937f818-f5ef-4075-afb4-48594cb1a442"'
     )
     
     result = run_command(cmd)

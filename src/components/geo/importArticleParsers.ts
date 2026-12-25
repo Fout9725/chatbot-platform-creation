@@ -1,10 +1,69 @@
-export const ACCEPTED = '.txt,.md,.markdown,.html,.htm,.doc,.docx,.pdf,text/plain,text/markdown,text/html,application/pdf';
+export const ACCEPTED = '.txt,.md,.markdown,.html,.htm,.doc,.docx,.pdf,.jpg,.jpeg,.png,.gif,.webp,.rtf,.odt,text/plain,text/markdown,text/html,application/pdf,image/jpeg,image/png,image/gif,image/webp';
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
+
+async function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const b64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(b64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+
+async function parseDocxOnServer(fileDataB64: string, filename: string): Promise<{ text: string }> {
+  const token = localStorage.getItem('geo_token');
+  const projectId = localStorage.getItem('geo_project_id');
+  const res = await fetch(`/api/geo-content?action=parse_file${projectId ? `&project_id=${projectId}` : ''}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'X-Auth-Token': token } : {}),
+    },
+    body: JSON.stringify({ file_data: fileDataB64, filename }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'server_error' }));
+    throw new Error(err.message || err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+
+async function extractImageText(file: File): Promise<string> {
+  const { createWorker } = await import('tesseract.js');
+  const worker = await createWorker('rus+eng');
+  const { data } = await worker.recognize(file);
+  await worker.terminate();
+  return data.text.trim();
+}
+
+
+async function parseFileOnServer(fileDataB64: string, filename: string): Promise<{ text: string }> {
+  const token = localStorage.getItem('geo_token');
+  const projectId = localStorage.getItem('geo_project_id');
+  const res = await fetch(`/api/geo-content?action=parse_file${projectId ? `&project_id=${projectId}` : ''}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'X-Auth-Token': token } : {}),
+    },
+    body: JSON.stringify({ file_data: fileDataB64, filename }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'server_error' }));
+    throw new Error(err.message || err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
 export async function extractPdfText(file: File): Promise<string> {
-  // Динамический импорт чтобы не утяжелять основной бандл
   const pdfjs = await import('pdfjs-dist');
-  // Локально подключаем worker как ESM-модуль (CDN не требуется)
   const pdfjsWorker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = (pdfjsWorker as { default: string }).default;
 
@@ -21,7 +80,6 @@ export async function extractPdfText(file: File): Promise<string> {
       .trim();
     if (pageText) parts.push(pageText);
   }
-  // Пытаемся восстановить абзацы: если в строке есть точка/перевод — отделяем
   return parts
     .join('\n\n')
     .replace(/([.!?])\s+(?=[А-ЯA-Z])/g, '$1\n\n')
@@ -82,7 +140,7 @@ export function htmlToMarkdown(html: string): string {
 
 export async function readFileAsMarkdown(file: File): Promise<{ title: string; content: string }> {
   const name = file.name;
-  const baseTitle = name.replace(/\.(txt|md|markdown|html?|docx?|pdf)$/i, '').replace(/[-_]+/g, ' ').trim();
+  const baseTitle = name.replace(/\.(txt|md|markdown|html?|docx?|pdf|jpe?g|png|gif|webp|rtf|odt)$/i, '').replace(/[-_]+/g, ' ').trim();
   const ext = (name.split('.').pop() || '').toLowerCase();
 
   if (ext === 'md' || ext === 'markdown' || ext === 'txt' || file.type === 'text/markdown' || file.type === 'text/plain') {
@@ -106,6 +164,14 @@ export async function readFileAsMarkdown(file: File): Promise<{ title: string; c
       return { title: baseTitle, content: text };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      try {
+        const b64 = await fileToBase64(file);
+        const result = await parseFileOnServer(b64, file.name);
+        if (result.text && result.text.length >= 30) {
+          return { title: baseTitle, content: result.text };
+        }
+      } catch (serverErr) {
+      }
       throw new Error(`Не удалось извлечь текст из PDF. ${msg}`);
     }
   }
@@ -114,9 +180,36 @@ export async function readFileAsMarkdown(file: File): Promise<{ title: string; c
     try {
       const buf = await file.arrayBuffer();
       const text = await extractDocxText(buf);
-      return { title: baseTitle, content: text };
+      if (text && text.length >= 3) {
+        return { title: baseTitle, content: text };
+      }
+    } catch (_) {}
+
+    try {
+      const b64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => { const r = reader.result as string; resolve(r.includes(',') ? r.split(',')[1] : r); };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const token = localStorage.getItem('geo_token');
+      const pid = localStorage.getItem('geo_project_id');
+      const res = await fetch(`/api/geo-content?action=parse_file${pid ? `&project_id=${pid}` : ''}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Auth-Token': token } : {}) },
+        body: JSON.stringify({ file_data: b64, filename: file.name }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.text && data.text.length >= 3) {
+          return { title: baseTitle, content: data.text };
+        }
+      }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(`Не удалось распарсить .docx: ${(err as any).message || (err as any).error || 'неизвестная ошибка сервера'}`);
     } catch (e) {
-      throw new Error('Не удалось распарсить .docx. Попробуйте сохранить как .txt или .md');
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new Error(`${msg}. Попробуйте сохранить как .txt или .md`);
     }
   }
 
@@ -129,66 +222,126 @@ export async function readFileAsMarkdown(file: File): Promise<{ title: string; c
     return { title: baseTitle, content: cleaned };
   }
 
-  // fallback
+  if (ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'gif' || ext === 'webp' ||
+      file.type.startsWith('image/')) {
+    try {
+      const text = await extractImageText(file);
+      if (!text || text.length < 10) {
+        throw new Error('Не удалось распознать текст на изображении');
+      }
+      return { title: baseTitle, content: text };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      try {
+        const b64 = await fileToBase64(file);
+        const result = await parseFileOnServer(b64, file.name);
+        if (result.text && result.text.length >= 10) {
+          return { title: baseTitle, content: result.text };
+        }
+      } catch (serverErr) {
+      }
+      throw new Error(`Не удалось распознать текст на изображении: ${msg}. Попробуйте другой формат`);
+    }
+  }
+
+  if (ext === 'rtf' || ext === 'odt') {
+    try {
+      const b64 = await fileToBase64(file);
+      const result = await parseFileOnServer(b64, file.name);
+      if (result.text && result.text.length >= 30) {
+        return { title: baseTitle, content: result.text };
+      }
+      throw new Error('Файл не содержит достаточно текста');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new Error(`Не удалось распарсить .${ext}: ${msg}. Попробуйте сохранить как .docx или .txt`);
+    }
+  }
+
   const txt = await file.text();
   return { title: baseTitle, content: txt };
 }
 
 export async function extractDocxText(buf: ArrayBuffer): Promise<string> {
-  // .docx — это ZIP. Достанем word/document.xml без внешних зависимостей
   const bytes = new Uint8Array(buf);
   const decoder = new TextDecoder('utf-8');
   const view = new DataView(buf);
 
-  // Поиск central directory: проще пробежаться по локальным заголовкам PK\x03\x04
   const SIG = [0x50, 0x4b, 0x03, 0x04];
   let xmlText = '';
+  let relsXml = '';
+
   for (let i = 0; i < bytes.length - 30; i++) {
-    if (bytes[i] === SIG[0] && bytes[i + 1] === SIG[1] && bytes[i + 2] === SIG[2] && bytes[i + 3] === SIG[3]) {
-      const compressionMethod = view.getUint16(i + 8, true);
-      const compressedSize = view.getUint32(i + 18, true);
-      const fileNameLen = view.getUint16(i + 26, true);
-      const extraLen = view.getUint16(i + 28, true);
-      const nameStart = i + 30;
-      const name = decoder.decode(bytes.subarray(nameStart, nameStart + fileNameLen));
-      const dataStart = nameStart + fileNameLen + extraLen;
-      if (name === 'word/document.xml') {
-        const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
-        if (compressionMethod === 0) {
-          xmlText = decoder.decode(compressed);
-        } else if (compressionMethod === 8) {
-          const ds = new DecompressionStream('deflate-raw');
-          const stream = new Blob([compressed]).stream().pipeThrough(ds);
-          const arr = await new Response(stream).arrayBuffer();
-          xmlText = decoder.decode(arr);
-        }
-        break;
+    if (bytes[i] !== SIG[0] || bytes[i+1] !== SIG[1] || bytes[i+2] !== SIG[2] || bytes[i+3] !== SIG[3]) continue;
+    const compressionMethod = view.getUint16(i + 8, true);
+    const compressedSize = view.getUint32(i + 18, true);
+    const fileNameLen = view.getUint16(i + 26, true);
+    const extraLen = view.getUint16(i + 28, true);
+    const nameStart = i + 30;
+    const name = decoder.decode(bytes.subarray(nameStart, nameStart + fileNameLen));
+    const dataStart = nameStart + fileNameLen + extraLen;
+    const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+
+    const decompress = async (): Promise<string> => {
+      if (compressionMethod === 0) return decoder.decode(compressed);
+      if (compressionMethod === 8) {
+        const ds = new DecompressionStream('deflate-raw');
+        const stream = new Blob([compressed]).stream().pipeThrough(ds);
+        const arr = await new Response(stream).arrayBuffer();
+        return decoder.decode(arr);
+      }
+      throw new Error(`Unsupported compression: ${compressionMethod}`);
+    };
+
+    if (name === 'word/document.xml' && !xmlText) {
+      xmlText = await decompress();
+    } else if (name === 'word/_rels/document.xml.rels' && !relsXml) {
+      relsXml = await decompress();
+    }
+    if (xmlText && relsXml) break;
+  }
+
+  if (!xmlText) throw new Error('word/document.xml not found');
+
+  const rels: Record<string, string> = {};
+  if (relsXml) {
+    const relRegex = /<Relationship[^>]+Id="(rId\d+)"[^>]+Target="([^"]+)"[^>]*\/?>/gi;
+    let rm: RegExpExecArray | null;
+    while ((rm = relRegex.exec(relsXml)) !== null) {
+      if (rm[2].startsWith('http://') || rm[2].startsWith('https://')) {
+        rels[rm[1]] = rm[2];
       }
     }
   }
 
-  if (!xmlText) throw new Error('document.xml not found in docx');
-
-  // Преобразуем XML в markdown
-  const parser = new DOMParser();
-  const xml = parser.parseFromString(xmlText, 'application/xml');
-  const paras = Array.from(xml.getElementsByTagName('w:p'));
-  const lines: string[] = [];
-  for (const p of paras) {
-    const styleEl = p.getElementsByTagName('w:pStyle')[0];
-    const style = styleEl?.getAttribute('w:val') || '';
-    const runs = Array.from(p.getElementsByTagName('w:t'));
-    const text = runs.map((r) => r.textContent || '').join('').trim();
-    if (!text) {
-      lines.push('');
-      continue;
-    }
-    if (/^Heading1$/i.test(style)) lines.push(`# ${text}`);
-    else if (/^Heading2$/i.test(style)) lines.push(`## ${text}`);
-    else if (/^Heading3$/i.test(style)) lines.push(`### ${text}`);
-    else if (/^Heading[4-6]$/i.test(style)) lines.push(`#### ${text}`);
-    else if (/ListParagraph/i.test(style)) lines.push(`- ${text}`);
-    else lines.push(text);
+  let processedXml = xmlText;
+  if (Object.keys(rels).length > 0) {
+    const hlRegex = /<w:hyperlink[^>]*r:id="(rId\d+)"[^>]*>([\s\S]*?)<\/w:hyperlink>/gi;
+    processedXml = processedXml.replace(hlRegex, (_, rid: string, inner: string) => {
+      const wtRegex = /<w:t[^>]*>([^<]*)<\/w:t>/gi;
+      const parts: string[] = [];
+      let m: RegExpExecArray | null;
+      while ((m = wtRegex.exec(inner)) !== null) {
+        if (m[1]) parts.push(m[1]);
+      }
+      const linkText = parts.join('').trim();
+      const url = rels[rid];
+      return url && linkText ? `${linkText} (${url})` : linkText;
+    });
   }
-  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+  const wtRegex = /<w:t[^>]*>([^<]*)<\/w:t>/gi;
+  const wtMatches: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = wtRegex.exec(processedXml)) !== null) {
+    if (m[1]) wtMatches.push(m[1]);
+  }
+  if (wtMatches.length > 0) {
+    return wtMatches.join('').replace(/\s+/g, ' ').trim();
+  }
+
+  const stripped = xmlText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (stripped) return stripped;
+
+  throw new Error('no_text');
 }

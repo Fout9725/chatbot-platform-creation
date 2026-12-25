@@ -15,6 +15,7 @@ import BotTraining from '@/components/BotTraining';
 import AITools from '@/components/AITools';
 import APIKeysManager from '@/components/APIKeysManager';
 import { AI_MODELS, getModelsByBotType } from '@/config/aiModels';
+import { getUrl } from '@/config/api';
 
 interface ScenarioNode {
   id: string;
@@ -69,7 +70,7 @@ const BotConstructor = ({ initialConfig }: BotConstructorProps) => {
     }
 
     try {
-      const response = await fetch('https://functions.poehali.dev/96b3f1ab-3e6d-476d-9886-020600efada2', {
+      const response = await fetch(getUrl('96b3f1ab-3e6d-476d-9886-020600efada2'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

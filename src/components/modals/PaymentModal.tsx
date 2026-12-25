@@ -11,7 +11,8 @@ import { Badge } from '@/components/ui/badge';
 import { AI_MODELS } from '@/config/aiModels';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
-const PAYMENT_API = 'https://functions.poehali.dev/b41b8133-a3ad-4896-bda6-2b5ffa2bdeb3';
+import { getApiUrl } from '@/config/api';
+const PAYMENT_API = getApiUrl('yookassa-payment');
 
 interface PaymentModalProps {
   isOpen: boolean;
@@ -50,7 +51,7 @@ export default function PaymentModal({ isOpen, onClose, botName, botId, mode, pr
           amount: price,
           description: `${botName} (${mode === 'buy' ? 'Покупка' : 'Аренда'})`,
           email,
-          return_url: `${window.location.origin}/dashboard?payment=success&bot_id=${botId}&bot_name=${encodeURIComponent(botName)}`,
+          return_url: `https://intellect-pro.online/dashboard?payment=success&bot_id=${botId}&bot_name=${encodeURIComponent(botName)}`,
           metadata: {
             user_id: user?.id || '',
             bot_id: String(botId),

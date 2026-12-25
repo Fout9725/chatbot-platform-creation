@@ -15,6 +15,7 @@ import AdminPricingTab from '@/components/admin/AdminPricingTab';
 import AdminDocsTab from '@/components/admin/AdminDocsTab';
 import AdminUsersTab from '@/components/admin/AdminUsersTab';
 import AdminBotBuilderTab from '@/components/admin/AdminBotBuilderTab';
+import AdminGeoTab from '@/components/admin/AdminGeoTab';
 import GlassCard from '@/components/global/GlassCard';
 import PageLayout from '@/components/global/PageLayout';
 import Scene3D from '@/components/global/Scene3D';
@@ -208,7 +209,7 @@ const AdminNew = () => {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6 relative z-10">
-          <TabsList className="grid w-full grid-cols-4 md:grid-cols-8 h-auto glass-panel-subtle border border-white/10 bg-transparent">
+          <TabsList className="flex flex-wrap w-full h-auto glass-panel-subtle border border-white/10 bg-transparent p-1 gap-1">
             <TabsTrigger
               value="stats"
               className="data-[state=active]:bg-white/10 data-[state=active]:text-white text-gray-300"
@@ -265,6 +266,13 @@ const AdminNew = () => {
               <Icon name="FileText" size={16} className="mr-2" />
               Документы
             </TabsTrigger>
+            <TabsTrigger
+              value="geo"
+              className="data-[state=active]:bg-white/10 data-[state=active]:text-white text-gray-300"
+            >
+              <Icon name="Globe" size={16} className="mr-2" />
+              GEO Admin
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="stats" className="space-y-4">
@@ -313,6 +321,9 @@ const AdminNew = () => {
 
           <TabsContent value="docs" className="space-y-4">
             <AdminDocsTab />
+          </TabsContent>
+          <TabsContent value="geo" className="space-y-4">
+            <AdminGeoTab />
           </TabsContent>
         </Tabs>
       </div>

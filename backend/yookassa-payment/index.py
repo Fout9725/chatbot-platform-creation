@@ -32,10 +32,13 @@ def get_db_connection():
     cur = conn.cursor(cursor_factory=RealDictCursor)
     return conn, cur
 
+_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+
 def send_telegram_message(bot_token, chat_id, text):
-    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    tg_proxy = os.environ.get('TG_PROXY_URL', 'https://intellect-pro.online/tg-proxy')
+    url = f"{tg_proxy}/bot{bot_token}/sendMessage"
     payload = json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "HTML"}).encode('utf-8')
-    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json", "User-Agent": _UA})
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read())
@@ -44,8 +47,29 @@ def send_telegram_message(bot_token, chat_id, text):
         return None
 
 
+def send_vk_message(bot_token, peer_id, text):
+    import urllib.parse
+    params = urllib.parse.urlencode({
+        'access_token': bot_token,
+        'v': '5.199',
+        'peer_id': peer_id,
+        'message': text,
+        'random_id': str(uuid.uuid4().int)[:10]
+    })
+    url = f"https://api.vk.com/method/messages.send?{params}"
+    req = urllib.request.Request(url, headers={"User-Agent": _UA})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read())
+    except Exception as e:
+        print(f"VK send error: {e}")
+        return None
+
+
 def create_payment(body_data: dict) -> Dict[str, Any]:
     """Создание платежа через ЮKassa API"""
+    import sys as _sys; print(">>> YOOKASSA CREATE_PAYMENT ENTERED", flush=True, file=_sys.stdout)
+    print(f"[YOOKASSA] body_data keys={list(body_data.keys())}", flush=True)
     shop_id = os.environ.get('YOOKASSA_SHOP_ID')
     api_key = os.environ.get('YOOKASSA_API_KEY')
 
@@ -57,6 +81,8 @@ def create_payment(body_data: dict) -> Dict[str, Any]:
     return_url = body_data.get('return_url', '')
     email = body_data.get('email', '')
     metadata = body_data.get('metadata', {})
+
+    print(f"[YOOKASSA] Creating payment: amount={amount} return_url={return_url} metadata={metadata}", flush=True)
 
     if not amount or not return_url:
         return make_response(400, {'error': 'amount and return_url are required'})
@@ -78,7 +104,7 @@ def create_payment(body_data: dict) -> Dict[str, Any]:
         'metadata': metadata
     }
 
-    receipt_email = email or body_data.get('metadata', {}).get('email', 'noreply@poehali.dev')
+    receipt_email = email or body_data.get('metadata', {}).get('email', 'noreply@intellect-pro.online')
     payment_data['receipt'] = {
         'customer': {'email': receipt_email},
         'items': [{
@@ -215,33 +241,62 @@ def handle_webhook(body_data: dict) -> Dict[str, Any]:
     telegram_id = metadata.get('telegram_id')
 
     if payment_type == 'expert_unpacker' and telegram_id:
-        cur.execute(
-            "UPDATE expert_users SET payment_status = 'paid', updated_at = NOW() WHERE telegram_id = %s",
-            (str(telegram_id),)
-        )
-        conn.commit()
-        bot_token = os.environ.get('EXPERT_BOT_TOKEN', '')
-        if bot_token:
-            send_telegram_message(bot_token, telegram_id,
-                "✅ <b>Оплата получена!</b>\n\n"
-                "Теперь напишите /done — и я сгенерирую вашу персональную распаковку экспертности."
+        platform = metadata.get('platform', 'telegram')
+        if platform == 'vk':
+            cur.execute(
+                "UPDATE expert_vk_users SET payment_status = 'paid', updated_at = NOW() WHERE vk_user_id = %s",
+                (int(telegram_id),)
             )
+        else:
+            cur.execute(
+                "UPDATE expert_users SET payment_status = 'paid', updated_at = NOW() WHERE telegram_id = %s",
+                (str(telegram_id),)
+            )
+        conn.commit()
+        if platform == 'vk':
+            vk_token = os.environ.get('EXPERT_VK_TOKEN', '')
+            if vk_token:
+                send_vk_message(vk_token, telegram_id,
+                    "✅ Оплата получена!\n\n"
+                    "Теперь напишите /done — и я сгенерирую вашу персональную распаковку экспертности."
+                )
+        else:
+            bot_token = os.environ.get('EXPERT_BOT_TOKEN', '')
+            if bot_token:
+                send_telegram_message(bot_token, telegram_id,
+                    "✅ <b>Оплата получена!</b>\n\n"
+                    "Теперь напишите /done — и я сгенерирую вашу персональную распаковку экспертности."
+                )
 
     if payment_type == 'neurophoto' and telegram_id:
         generations = int(metadata.get('generations', 0))
+        platform = metadata.get('platform', 'telegram')
         if generations > 0:
-            cur.execute(
-                "UPDATE neurophoto_users SET paid_generations = paid_generations + %s WHERE telegram_id = %s",
-                (generations, int(telegram_id))
-            )
+            if platform == 'vk':
+                cur.execute(
+                    "UPDATE neurophoto_vk_users SET paid_generations = paid_generations + %s WHERE vk_user_id = %s",
+                    (generations, int(telegram_id))
+                )
+            else:
+                cur.execute(
+                    "UPDATE neurophoto_users SET paid_generations = paid_generations + %s WHERE telegram_id = %s",
+                    (generations, int(telegram_id))
+                )
             conn.commit()
-        bot_token = os.environ.get('NEUROPHOTO_BOT_TOKEN', '')
-        if bot_token:
-            send_telegram_message(bot_token, telegram_id,
-                f"✅ <b>Оплата получена!</b>\n\n"
-                f"💎 Начислено <b>{generations}</b> генераций.\n"
-                f"Отправьте фото или текст для генерации!"
-            )
+        if platform == 'vk':
+            vk_token = os.environ.get('NEUROPHOTO_VK_TOKEN', '')
+            if vk_token:
+                send_vk_message(vk_token, telegram_id,
+                    f"✅ Оплата получена!\n\n💎 Начислено {generations} генераций.\nОтправьте фото или текст для генерации!"
+                )
+        else:
+            bot_token = os.environ.get('NEUROPHOTO_BOT_TOKEN', '')
+            if bot_token:
+                send_telegram_message(bot_token, telegram_id,
+                    f"✅ <b>Оплата получена!</b>\n\n"
+                    f"💎 Начислено <b>{generations}</b> генераций.\n"
+                    f"Отправьте фото или текст для генерации!"
+                )
 
     cur.close()
     conn.close()

@@ -4,9 +4,9 @@ import { Textarea } from '@/components/ui/textarea';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
 import { getImg2ImgModels } from '@/config/aiModels';
-import funcUrls from '../../backend/func2url.json';
+import { getApiUrl } from '@/config/api';
 
-const IMG2IMG_URL = funcUrls['img2img-generate'];
+const IMG2IMG_URL = getApiUrl('img2img-generate');
 
 const models = getImg2ImgModels();
 

@@ -9,11 +9,18 @@ import hmac
 import hashlib
 import base64
 import time
+from datetime import datetime, timezone
 import urllib.parse
 import urllib.request
 import urllib.error
 import psycopg2
 from psycopg2.extras import RealDictCursor
+
+
+def _domain_in_text(domain: str, text: str) -> bool:
+    """Check if domain appears as a word boundary in text (not as substring)."""
+    import re
+    return bool(re.search(rf'\b{re.escape(domain)}\b', text))
 
 
 VSEGPT_BASE = 'https://api.vsegpt.ru/v1/chat/completions'
@@ -22,9 +29,12 @@ YANDEX_GPT_BASE = 'https://llm.api.cloud.yandex.net/foundationModels/v1/completi
 # Search-enabled LLM с реальным доступом в интернет.
 # Обычные gpt-4o-mini и YandexGPT не умеют гуглить → ничего не находят.
 SEARCH_LLM_PROVIDERS = {
-    'perplexity_sonar': 'perplexity/sonar',  # актуальная модель с веб-поиском (старые *-online отключены)
-    'gpt4o_search': 'openai/gpt-4o-search-preview',
+    'openai_gpt4o': 'openai/gpt-4o-mini',
+    'perplexity_sonar': 'perplexity/sonar-online',
+    'llama4_maverick': 'meta-llama/llama-4-maverick-17b-128e-instruct',
 }
+
+PROVIDERS = SEARCH_LLM_PROVIDERS
 
 USER_AGENT = (
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -32,9 +42,16 @@ USER_AGENT = (
 )
 
 
+def _cors_origin():
+    origins = os.environ.get('CORS_ORIGINS', '')
+    if origins:
+        return [o.strip() for o in origins.split(',') if o.strip()][0]
+    return '*'
+
+
 def cors_headers():
     return {
-        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Origin': _cors_origin(),
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, X-Auth-Token',
         'Access-Control-Max-Age': '86400',
@@ -57,8 +74,13 @@ def b64url(data: bytes) -> str:
 
 
 def jwt_decode(token: str, secret: str):
+    if not secret:
+        return None
     try:
         h, p, s = token.split('.')
+        header = json.loads(b64url_decode(h))
+        if header.get('alg') != 'HS256':
+            return None
         sig_input = f'{h}.{p}'.encode()
         expected = hmac.new(secret.encode(), sig_input, hashlib.sha256).digest()
         if not hmac.compare_digest(b64url(expected), s):
@@ -75,7 +97,7 @@ def get_tenant(headers: dict):
     token = headers.get('X-Auth-Token') or headers.get('x-auth-token')
     if not token:
         return None
-    payload = jwt_decode(token, os.environ.get('GEO_JWT_SECRET', 'dev-secret'))
+    payload = jwt_decode(token, os.environ.get('GEO_JWT_SECRET') or '')
     return payload.get('tid') if payload else None
 
 
@@ -98,7 +120,7 @@ def call_yandex_gpt(query: str, timeout: int = 60):
         raise RuntimeError('YANDEX_GPT_API_KEY or YANDEX_GPT_FOLDER_ID missing')
     payload = {
         'modelUri': f'gpt://{folder_id}/yandexgpt/latest',
-        'completionOptions': {'stream': False, 'temperature': 0.3, 'maxTokens': 1500},
+        'completionOptions': {'stream': False, 'temperature': 0.3, 'maxTokens': 1500, 'useSearch': True},
         'messages': [
             {'role': 'system', 'text': 'Ответь на вопрос с указанием конкретных источников, брендов и ссылок.'},
             {'role': 'user', 'text': query},
@@ -180,6 +202,8 @@ def handler(event, context):
     if method == 'POST':
         if action == 'check':
             return check_publication(tenant_id, qs.get('id', ''))
+        if action == 'check_all':
+            return check_all_publications(tenant_id, project_id)
         return create_publication(tenant_id, body, project_id)
     if method == 'PUT':
         return update_publication(tenant_id, qs.get('id', ''), body)
@@ -326,15 +350,34 @@ def create_publication(tenant_id: str, body: dict, project_id=None):
                     dr = cur.fetchone()
                     if dr and dr['project_id']:
                         proj_id = str(dr['project_id'])
+                fresh_score = 0
+                if published_at:
+                    if isinstance(published_at, str):
+                        try:
+                            published_at = datetime.fromisoformat(published_at.replace('Z', '+00:00'))
+                        except (ValueError, TypeError):
+                            published_at = None
+                if published_at and hasattr(published_at, 'days'):
+                    days_since = (datetime.now(timezone.utc) - published_at).days
+                    if days_since < 30:
+                        fresh_score = 5
+                    elif days_since < 90:
+                        fresh_score = 4
+                    elif days_since < 180:
+                        fresh_score = 3
+                    elif days_since < 365:
+                        fresh_score = 2
+                    else:
+                        fresh_score = 1
                 cur.execute(
                     """
                     INSERT INTO geo_publications_v2
-                      (tenant_id, project_id, draft_id, query_id, title, url, extra_urls, platform, published_at, status, notes)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s)
+                      (tenant_id, project_id, draft_id, query_id, title, url, extra_urls, platform, published_at, status, notes, freshness_score)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s)
                     RETURNING id, created_at, updated_at, last_check_at, last_check_found, published_at
                     """,
                     (tenant_id, proj_id, draft_id, query_id, title, url, json.dumps(extra_urls),
-                     platform, published_at, status, notes)
+                     platform, published_at, status, notes, fresh_score)
                 )
                 row = cur.fetchone()
                 if draft_id:
@@ -358,6 +401,8 @@ def create_publication(tenant_id: str, body: dict, project_id=None):
         conn.close()
 
 
+ALLOWED_PUB_COLS = {'url', 'extra_urls', 'title', 'platform', 'status', 'notes', 'published_at'}
+
 def update_publication(tenant_id: str, pub_id: str, body: dict):
     if not pub_id:
         return resp(400, {'error': 'id_required'})
@@ -375,6 +420,10 @@ def update_publication(tenant_id: str, pub_id: str, body: dict):
         fields.append('published_at = %s'); values.append(body['published_at'])
     if not fields:
         return resp(400, {'error': 'no_fields'})
+    for entry in fields:
+        col = entry.split(' =')[0]
+        if col not in ALLOWED_PUB_COLS:
+            return resp(400, {'error': f'invalid_field: {col}'})
     fields.append('updated_at = NOW()')
     values.extend([tenant_id, pub_id])
     conn = get_db()
@@ -433,16 +482,62 @@ def list_checks(tenant_id: str, pub_id: str):
         conn.close()
 
 
-def http_fetch(url: str, timeout: int = 10) -> tuple[int, str]:
+import ipaddress
+import socket
+
+
+_PRIVATE_SUBNETS = [
+    ipaddress.ip_network('10.0.0.0/8'),
+    ipaddress.ip_network('172.16.0.0/12'),
+    ipaddress.ip_network('192.168.0.0/16'),
+    ipaddress.ip_network('127.0.0.0/8'),
+    ipaddress.ip_network('169.254.0.0/16'),
+    ipaddress.ip_network('0.0.0.0/8'),
+    ipaddress.ip_network('::1/128'),
+    ipaddress.ip_network('fc00::/7'),
+    ipaddress.ip_network('fe80::/10'),
+    ipaddress.ip_network('::ffff:0:0/96'),  # IPv4-mapped IPv6
+]
+
+
+def _is_safe_url(url: str) -> bool:
+    try:
+        host = urllib.parse.urlparse(url).hostname
+        if not host:
+            return False
+        # Resolve hostname to IP addresses
+        addrs = socket.getaddrinfo(host, None)
+        for family, _, _, _, sockaddr in addrs:
+            ip = ipaddress.ip_address(sockaddr[0])
+            for subnet in _PRIVATE_SUBNETS:
+                if ip in subnet:
+                    return False
+        return True
+    except Exception:
+        return False
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirectHandler)
+
+
+def http_fetch(url: str, timeout: int = 10, follow_redirects: bool = False) -> tuple[int, str]:
     """Скачать страницу. Возвращает (status_code, html). Никогда не падает."""
+    if not _is_safe_url(url):
+        return 0, ''
     try:
         req = urllib.request.Request(
             url,
             headers={'User-Agent': USER_AGENT, 'Accept-Language': 'ru,en;q=0.9'},
             method='GET',
         )
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = r.read(200_000)  # первые 200 КБ
+        opener = urllib.request.build_opener() if follow_redirects else _opener
+        with opener.open(req, timeout=timeout) as r:
+            data = r.read(200_000)
             try:
                 text = data.decode('utf-8', errors='replace')
             except Exception:
@@ -455,12 +550,13 @@ def http_fetch(url: str, timeout: int = 10) -> tuple[int, str]:
 
 
 def check_url_alive(urls: list[str]) -> dict:
-    """Проверить, что хотя бы один URL отдаёт 200 и содержит осмысленный контент."""
+    """Проверить, что хотя бы один URL отдаёт 200 и содержит осмысленный контент.
+    Редиректы (301/302/307) не считаются живыми — с _NoRedirectHandler они возвращают статус без тела."""
     alive_urls = []
     checked = []
     for u in urls[:5]:
-        code, html = http_fetch(u, timeout=8)
-        ok = (200 <= code < 400) and len(html) > 500
+        code, html = http_fetch(u, timeout=5)
+        ok = code == 200 and len(html) > 500
         checked.append({'url': u, 'status': code, 'ok': ok, 'size': len(html)})
         if ok:
             alive_urls.append(u)
@@ -474,18 +570,26 @@ def check_url_alive(urls: list[str]) -> dict:
 def yandex_search(query: str, target_domains: list[str], timeout: int = 8) -> dict:
     """
     Проверить через Яндекс. Используется публичный HTML-поиск (без API-ключа).
+    Если Яндекс возвращает JS-оболочку (SPA) без результатов — детектит и сообщает об этом.
     Возвращает found + найденные ссылки на наш домен.
     """
     try:
         q = urllib.parse.quote_plus(query)
         url = f'https://yandex.ru/search/?text={q}&lr=213'
-        code, html = http_fetch(url, timeout=timeout)
+        code, html = http_fetch(url, timeout=timeout, follow_redirects=True)
         if code != 200 or not html:
             return {'found': False, 'error': f'HTTP {code}', 'matches': []}
         html_lc = html.lower()
-        # Проверяем антиспам капчу Яндекса
         if 'showcaptcha' in html_lc or 'are you a robot' in html_lc:
             return {'found': False, 'error': 'captcha', 'matches': []}
+        # Яндекс больше не вставляет результаты в исходный HTML (SPA на Vite).
+        # Если нет внешних ссылок — это JS-оболочка, ищем через search LLM.
+        import re as _re
+        links = _re.findall(r'<a[^>]+href\s*=\s*"([^"]+)"[^>]*>', html)
+        external = [l for l in links if l.startswith('http') and 'yandex' not in l.lower() and 'mc.' not in l.lower()]
+        if not external and 'vite' in html_lc:
+            return {'found': False, 'error': 'js_required', 'matches': [],
+                    'note': 'Яндекс вернул SPA-оболочку (JS). HTML-поиск недоступен.'}
         matches = [d for d in target_domains if d and d in html_lc]
         return {
             'found': bool(matches),
@@ -496,15 +600,19 @@ def yandex_search(query: str, target_domains: list[str], timeout: int = 8) -> di
         return {'found': False, 'error': str(e)[:200], 'matches': []}
 
 
-def duckduckgo_search(query: str, target_domains: list[str], timeout: int = 8) -> dict:
+def duckduckgo_search(query: str, target_domains: list[str], timeout: int = 5) -> dict:
     """
     Проверить через DuckDuckGo HTML-поиск (без API-ключа, без капчи).
     Google почти всегда требует API-ключ или возвращает капчу — DDG надёжнее как fallback.
+    При 202 (rate-limit) делает повтор через 3 секунды.
     """
     try:
         q = urllib.parse.quote_plus(query)
         url = f'https://html.duckduckgo.com/html/?q={q}'
-        code, html = http_fetch(url, timeout=timeout)
+        code, html = http_fetch(url, timeout=timeout, follow_redirects=True)
+        if code == 202:
+            time.sleep(2)
+            code, html = http_fetch(url, timeout=timeout, follow_redirects=True)
         if code != 200 or not html:
             return {'found': False, 'error': f'HTTP {code}', 'matches': []}
         html_lc = html.lower()
@@ -531,8 +639,9 @@ def call_search_llm(provider_key: str, query: str, timeout: int = 40) -> dict:
         raise RuntimeError('VSEGPT_API_KEY missing')
     sys_prompt = (
         'Ты — поисковый ассистент с доступом к интернету. Найди в реальном вебе '
-        'актуальные источники по запросу. ВСЕГДА указывай конкретные URL источников '
-        'в ответе (формат https://...). Если источников несколько — перечисли все. '
+        'актуальные источники по запросу. Если в задании указан конкретный URL — '
+        'проверь, есть ли он в результатах поиска. ВСЕГДА указывай точные URL источников '
+        'в ответе. Если источников несколько — перечисли все. '
         'Если по теме нет свежих источников — честно скажи об этом.'
     )
     payload = {
@@ -567,6 +676,27 @@ def find_urls_in_text(text: str) -> list[str]:
     """Извлечь все URL из произвольного текста."""
     import re
     return re.findall(r'https?://[^\s\)"\'>\]]+', text or '')
+
+
+def _save_check(tenant_id, pub_id, provider, found, snippet, raw, conn=None):
+    """Save publication check result to DB. Uses provided conn or opens its own."""
+    own = conn is None
+    if own:
+        conn = get_db()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'INSERT INTO geo_publication_checks_v2 '
+                    '(tenant_id, publication_id, provider, found, snippet, raw_response) '
+                    'VALUES (%s, %s, %s, %s, %s, %s)',
+                    (tenant_id, pub_id, provider, found, snippet[:1024], raw[:5000])
+                )
+    except Exception as save_err:
+        print(f'[pub-check] save {provider}: {save_err}')
+    finally:
+        if own:
+            conn.close()
 
 
 def check_publication(tenant_id: str, pub_id: str):
@@ -617,17 +747,7 @@ def check_publication(tenant_id: str, pub_id: str):
         any_found = False
 
         def _save(provider: str, found: bool, snippet: str, raw: str):
-            try:
-                with conn:
-                    with conn.cursor() as cur:
-                        cur.execute(
-                            'INSERT INTO geo_publication_checks_v2 '
-                            '(tenant_id, publication_id, provider, found, snippet, raw_response) '
-                            'VALUES (%s, %s, %s, %s, %s, %s)',
-                            (tenant_id, pub_id, provider, found, snippet[:1024], raw[:5000])
-                        )
-            except Exception as save_err:
-                print(f'[pub-check] save {provider}: {save_err}')
+            _save_check(tenant_id, pub_id, provider, found, snippet, raw, conn=conn)
 
         # 1) Проверка живости URL — главное доказательство, что публикация в открытом интернете
         try:
@@ -650,24 +770,48 @@ def check_publication(tenant_id: str, pub_id: str):
             print(f'[pub-check] url_alive: {e}')
             results.append({'provider': 'url_alive', 'found': False, 'error': str(e)[:200]})
 
-        # 2) Яндекс — публичный HTML-поиск
+        # 2) Яндекс — публичный HTML-поиск (с 2025 года Яндекс вернул SPA-оболочку без результатов в HTML)
         if search_query and domains:
             ya = yandex_search(search_query, domains)
-            snippet = ya.get('snippet') or (
-                'Не найдено в результатах Яндекса. '
-                'Возможно, ещё не проиндексировано (нужно 1–4 недели после публикации).'
-            )
-            if ya.get('error'):
-                snippet = f'Яндекс: {ya["error"]} (попробуйте позже)'
-            results.append({
-                'provider': 'yandex_search',
-                'found': ya['found'],
-                'snippet': snippet,
-                'matches': ya.get('matches', []),
-            })
-            _save('yandex_search', ya['found'], snippet, json.dumps(ya, ensure_ascii=False))
-            if ya['found']:
-                any_found = True
+            if ya.get('error') == 'js_required':
+                # HTML-поиск сломан — пробуем через search LLM с проверкой URL
+                try:
+                    ya_llm = call_search_llm('perplexity_sonar', f'{query_text or title}\n\nПроверь, есть ли в результатах поиска этот URL: {all_urls[0]}', timeout=20)
+                    ya_text = (ya_llm.get('text') or '').lower()
+                    ya_urls = find_urls_in_text(ya_llm.get('text') or '')
+                    all_llm_urls = [str(c) for c in (ya_llm.get('citations') or [])] + ya_urls
+                    ya_matched = [d for d in domains if d in ya_text] or [d for d in domains if any(d in u for u in all_llm_urls)]
+                    ya_found = bool(ya_matched)
+                    snippet = f'Яндекс (LLM): найден домен {ya_matched[0]}' if ya_matched else 'Яндекс (LLM): не найден в результатах поиска'
+                    results.append({
+                        'provider': 'yandex_search',
+                        'found': ya_found,
+                        'snippet': snippet,
+                        'matches': ya_matched,
+                    })
+                    _save('yandex_search', ya_found, snippet, ya_llm.get('text', ''))
+                    if ya_found:
+                        any_found = True
+                except Exception as llm_err:
+                    msg = f'Яндекс: HTML-поиск недоступен (JS-оболочка). LLM: {str(llm_err)[:100]}'
+                    results.append({'provider': 'yandex_search', 'found': False, 'error': msg})
+                    _save('yandex_search', False, msg, msg)
+            else:
+                snippet = ya.get('snippet') or (
+                    'Не найдено в результатах Яндекса. '
+                    'Возможно, ещё не проиндексировано (нужно 1–4 недели после публикации).'
+                )
+                if ya.get('error'):
+                    snippet = f'Яндекс: {ya["error"]} (попробуйте позже)'
+                results.append({
+                    'provider': 'yandex_search',
+                    'found': ya['found'],
+                    'snippet': snippet,
+                    'matches': ya.get('matches', []),
+                })
+                _save('yandex_search', ya['found'], snippet, json.dumps(ya, ensure_ascii=False))
+                if ya['found']:
+                    any_found = True
 
         # 3) DuckDuckGo (≈ Bing/Google)
         if search_query and domains:
@@ -699,7 +843,7 @@ def check_publication(tenant_id: str, pub_id: str):
                 matched_dom_y = ''
                 if not matched_yag:
                     for dom in domains:
-                        if dom in text_lc:
+                        if _domain_in_text(dom, text_lc):
                             matched_dom_y = dom
                             break
                 found_y = bool(matched_yag or matched_dom_y)
@@ -725,17 +869,24 @@ def check_publication(tenant_id: str, pub_id: str):
                 _save('yandex_gpt', False, msg, msg)
 
         # 5) Search-enabled LLM (Perplexity Sonar, GPT-4o Search) — нейровыдача
-        for provider in SEARCH_LLM_PROVIDERS.keys():
+        if results:
+            time.sleep(1.5)
+        # Для search LLM формируем запрос с явной проверкой URL — это заставляет модель
+        # искать не просто по теме, а проверять наличие конкретной страницы в результатах
+        search_llm_query = f'{query_text or title}\n\nПроверь, есть ли в результатах поиска этот URL: {all_urls[0]}'
+        for idx, provider in enumerate(SEARCH_LLM_PROVIDERS.keys()):
+            if idx > 0:
+                time.sleep(1.5)
             try:
-                r = call_search_llm(provider, query_text or search_query)
+                r = call_search_llm(provider, search_llm_query)
             except Exception as e:
                 msg = str(e)[:200]
                 print(f'[pub-check] {provider}: {msg}')
                 low = msg.lower()
                 user_msg = msg
                 if any(w in low for w in ('insufficient', 'balance', 'payment', '402', 'недостаточно')):
-                    user_msg = 'У провайдера моделей нет средств — пополните vsegpt.ru'
-                elif '404' in low or 'not found' in low or 'model' in low:
+                    user_msg = 'У провайдера моделей нет средств — пополните баланс'
+                elif '404' in low or 'not found' in low or 'model_not_found' in low or 'does not exist' in low or 'unknown model' in low:
                     user_msg = f'Search-модель «{provider}» недоступна у провайдера'
                 results.append({'provider': provider, 'found': False, 'error': user_msg})
                 _save(provider, False, user_msg, msg)
@@ -759,7 +910,7 @@ def check_publication(tenant_id: str, pub_id: str):
                     break
             if not matched_url:
                 for dom in domains:
-                    if any(dom in c for c in cited_lc) or dom in text_lc:
+                    if any(_domain_in_text(dom, c) for c in cited_lc) or _domain_in_text(dom, text_lc):
                         matched_domain = dom
                         break
 
@@ -808,3 +959,145 @@ def check_publication(tenant_id: str, pub_id: str):
         })
     finally:
         conn.close()
+
+
+def check_all_publications(tenant_id: str, project_id=None):
+    """
+    Массовая проверка: последовательно (без параллелизма, чтобы не превысить rate-limit VseGPT),
+    только url_alive + duckduckgo + один search LLM (perplexity/sonar-online).
+    Каждый вызов не дольше 30 секунд. Обрабатывает не более 5 публикаций за раз,
+    чтобы уложиться в Nginx timeout 120 секунд.
+    """
+    conn = get_db()
+    try:
+        with conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                proj_id = resolve_project(cur, tenant_id, project_id)
+                cur.execute(
+                    'SELECT p.id, p.url, p.extra_urls, p.title, p.query_id FROM geo_publications_v2 p '
+                    'LEFT JOIN geo_tracked_queries q ON q.id = p.query_id AND q.tenant_id = p.tenant_id '
+                    'WHERE p.tenant_id = %s AND p.project_id = %s',
+                    (tenant_id, proj_id)
+                )
+                pubs = cur.fetchall()
+        if not pubs:
+            return resp(200, {'checked': 0, 'found': 0, 'results': []})
+        # Лимит: не больше 3 за раз, чтобы не уйти в 504 Gateway Time-out
+        MAX_BATCH = 3
+        total_pubs = len(pubs)
+        pubs = pubs[:MAX_BATCH]
+        checked = 0
+        found = 0
+        results = []
+        for row in pubs:
+            pid = str(row['id'])
+            try:
+                r = _light_check(tenant_id, row)
+                body = json.loads(r['body'])
+                checked += 1
+                if body.get('found'):
+                    found += 1
+                results.append({'id': pid, 'found': body.get('found'), 'summary': body.get('summary')})
+            except Exception as e:
+                results.append({'id': pid, 'error': str(e)[:200]})
+        remaining = max(0, total_pubs - MAX_BATCH)
+        return resp(200, {'checked': checked, 'found': found, 'total': total_pubs, 'remaining': remaining, 'results': results})
+    finally:
+        conn.close()
+
+
+def _light_check(tenant_id: str, pub: dict):
+    """
+    Быстрая проверка для массового режима: url_alive + duckduckgo + 1 search LLM.
+    Каждый шаг с коротким таймаутом. Не вызывает YandexGPT и YandexSearch.
+    """
+    import json, time
+    extra = pub.get('extra_urls') or []
+    if isinstance(extra, str):
+        try:
+            extra = json.loads(extra)
+        except Exception:
+            extra = []
+    all_urls = [pub['url']] + [u for u in extra if u]
+    domains = list({d for d in (extract_domain(u) for u in all_urls) if d})
+    title = (pub['title'] or '').strip()
+    query_text = pub.get('query_text') or title or ''
+    search_query = f'{title} {domains[0]}' if title and domains else (title or query_text)
+    pub_id = str(pub['id'])
+    results = []
+    any_found = False
+
+    def _save(provider: str, found: bool, snippet: str, raw: str):
+        _save_check(tenant_id, pub_id, provider, found, snippet, raw)
+
+    # url_alive — первый URL
+    alive = check_url_alive(all_urls[:1])
+    snippet = 'Страница отвечает' if alive['found'] else 'Не отвечает'
+    results.append({'provider': 'url_alive', 'found': alive['found'], 'snippet': snippet, 'details': alive['details']})
+    _save('url_alive', alive['found'], snippet, json.dumps(alive['details'], ensure_ascii=False))
+    if alive['found']:
+        any_found = True
+
+    # DuckDuckGo
+    if search_query and domains:
+        ddg = duckduckgo_search(search_query, domains)
+        snippet = ddg.get('snippet') or ('Не найдено в DDG' if not ddg.get('error') else f'DDG: {ddg["error"]}')
+        results.append({'provider': 'duckduckgo', 'found': ddg['found'], 'snippet': snippet, 'matches': ddg.get('matches', [])})
+        _save('duckduckgo', ddg['found'], snippet, json.dumps(ddg, ensure_ascii=False))
+        if ddg['found']:
+            any_found = True
+
+    # Perplexity Sonar — один search LLM с проверкой URL
+    search_llm_query = f'{query_text or title}\n\nПроверь, есть ли в результатах поиска этот URL: {all_urls[0]}'
+    try:
+        r = call_search_llm('perplexity_sonar', search_llm_query, timeout=15)
+        text_lc = (r['text'] or '').lower()
+        cited_urls = [str(c) for c in (r.get('citations') or [])] + find_urls_in_text(r['text'] or '')
+        cited_lc = [u.lower() for u in cited_urls]
+        matched_url = ''
+        matched_domain = ''
+        for u in all_urls:
+            u_lc = u.lower().rstrip('/')
+            for c in cited_lc:
+                if u_lc in c or c.rstrip('/') == u_lc:
+                    matched_url = u
+                    break
+            if matched_url:
+                break
+        if not matched_url:
+            for dom in domains:
+                if any(_domain_in_text(dom, c) for c in cited_lc) or _domain_in_text(dom, text_lc):
+                    matched_domain = dom
+                    break
+        found_llm = bool(matched_url or matched_domain)
+        snippet = f'Найдена ссылка: {matched_url}' if matched_url else (f'Упоминание домена: {matched_domain}' if matched_domain else 'Не найдена')
+        results.append({'provider': 'perplexity_sonar', 'found': found_llm, 'snippet': snippet, 'citations': cited_urls[:5]})
+        _save('perplexity_sonar', found_llm, snippet, r['text'])
+        if found_llm:
+            any_found = True
+    except Exception as e:
+        msg = str(e)[:200]
+        results.append({'provider': 'perplexity_sonar', 'found': False, 'error': msg})
+        _save('perplexity_sonar', False, msg, msg)
+
+    # Обновляем сводный статус
+    try:
+        conn3 = get_db()
+        try:
+            with conn3:
+                with conn3.cursor() as cur:
+                    cur.execute(
+                        'UPDATE geo_publications_v2 SET last_check_at = NOW(), last_check_found = %s, updated_at = NOW() '
+                        'WHERE tenant_id = %s AND id = %s',
+                        (any_found, tenant_id, pub_id)
+                    )
+        finally:
+            conn3.close()
+    except Exception as e:
+        print(f'[light-check] update: {e}')
+
+    return resp(200, {
+        'found': any_found,
+        'results': results,
+        'summary': 'Найдена' if any_found else 'Не найдена',
+    })

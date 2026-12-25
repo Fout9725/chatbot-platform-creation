@@ -1,0 +1,42 @@
+{
+  "name": "intellectpro-bot",
+  "version": "1.1.0",
+  "description": "ИнтеллектПро Бот — нативное окно для чата с ботами платформы",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "online.intellectpro.botapp",
+    "productName": "ИнтеллектПро Бот",
+    "files": [
+      "main.js",
+      "www/**/*"
+    ],
+    "protocols": [
+      {
+        "name": "IntellectPro Bot",
+        "schemes": [
+          "intellectpro"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  }
+}

@@ -110,7 +110,7 @@ function Row({ label, icon, enabled, intervalHours, lastAt }: RowProps) {
 export default function AutoPollStatus() {
   const qc = useQueryClient();
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['geo-settings-status'],
+    queryKey: ['geo-settings'],
     queryFn: () => geoApi.settings.get(),
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
@@ -126,7 +126,7 @@ export default function AutoPollStatus() {
           'Опрос и проверка публикаций стартуют в течение минуты. Обновите страницу позже.',
       });
       // Сбрасываем кэш — индикатор обновит «не запускался → только что»
-      qc.invalidateQueries({ queryKey: ['geo-settings-status'] });
+      qc.invalidateQueries({ queryKey: ['geo-settings'] });
       qc.invalidateQueries({ queryKey: ['geo-overview'] });
       qc.invalidateQueries({ queryKey: ['geo-trend'] });
       qc.invalidateQueries({ queryKey: ['geo-mentions'] });

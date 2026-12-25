@@ -1,25 +1,3 @@
 {
-  "geo-projects": "https://functions.poehali.dev/e3926d79-344e-43b7-8aa6-0cf77d2e0434",
-  "geo-cron": "https://functions.poehali.dev/cab0cab4-16c4-4522-95e3-b95f8fb0fb12",
-  "geo-settings": "https://functions.poehali.dev/7dbbe3a2-67cc-4946-99aa-1748f4ee17e2",
-  "geo-publications": "https://functions.poehali.dev/d567000a-8cc4-4212-9666-a4b216520183",
-  "geo-content": "https://functions.poehali.dev/d914fc09-427a-43bc-9a32-fc745f582b14",
-  "geo-analytics": "https://functions.poehali.dev/0dd7bf9f-4321-4903-9765-2d8853a50976",
-  "geo-queries": "https://functions.poehali.dev/99c24e33-4cfe-414a-89fc-a992d07c3a4d",
-  "geo-brands": "https://functions.poehali.dev/256f7a09-38e2-40c5-a52f-c1ce2d64b0bf",
-  "geo-poll": "https://functions.poehali.dev/47c36405-33dd-40f4-8ccd-c93029c28823",
-  "geo-auth": "https://functions.poehali.dev/b2ade571-5b3b-4742-90d9-ad6f58cd89c5",
-  "qualifier-bot": "https://functions.poehali.dev/ee384e88-64f8-4252-a912-e2c64046d296",
-  "set-qualifier-webhook": "https://functions.poehali.dev/9826be3e-01ce-41b1-9415-f66f42835d79",
-  "expert-unpacker-bot": "https://functions.poehali.dev/a795746d-3812-4427-898e-b756ff0edc4f",
-  "set-expert-webhook": "https://functions.poehali.dev/4de1eadb-d0bd-43f0-b62d-40ade547655f",
-  "yookassa-payment": "https://functions.poehali.dev/b41b8133-a3ad-4896-bda6-2b5ffa2bdeb3",
-  "prompt-engineer": "https://functions.poehali.dev/6b952156-c637-4843-9ac7-f3f8ebe94378",
-  "neurophoto-bot": "https://functions.poehali.dev/1be088c2-be07-4761-a09f-12486000897f",
-  "img2img-generate": "https://functions.poehali.dev/bb0c4f2d-f5c7-40b4-bc72-9e0757dfac0e",
-  "knowledge-base": "https://functions.poehali.dev/236ece2b-8750-483b-b84f-5d1e118c869e",
-  "admin-auth": "https://functions.poehali.dev/715c66ff-a69d-45f5-aedd-57906976f30b",
-  "poll-cron-trigger": "https://functions.poehali.dev/3f3ec925-eb26-4cb8-b957-7c54490ccc71",
-  "users-sync": "https://functions.poehali.dev/28a8e1f1-0c2b-4802-8fbe-0a098fc29bec",
-  "assistant": "https://functions.poehali.dev/0c4d58dc-8846-49a9-a38c-7b6a5a8e124f"
+  "assistant": "0c4d58dc-8846-49a9-a38c-7b6a5a8e124f"
 }

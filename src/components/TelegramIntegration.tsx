@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
+import { getApiUrl, getUrl } from '@/config/api';
 
 const TelegramIntegration = () => {
   const { toast } = useToast();
@@ -15,7 +16,7 @@ const TelegramIntegration = () => {
   const [botInfo, setBotInfo] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
-  const API_URL = 'https://functions.poehali.dev/5b77f8c6-c939-4ae9-bd61-e94167dce816';
+  const API_URL = getApiUrl('telegram-bot-api');
 
   const handleCheckConnection = async () => {
     setLoading(true);
@@ -59,7 +60,7 @@ const TelegramIntegration = () => {
 
   const handleSetupWebhook = async () => {
     setLoading(true);
-    const webhookUrl = 'https://functions.poehali.dev/28e4e6a0-60c6-42fa-9b4c-b40df0a1762e';
+    const webhookUrl = getUrl('28e4e6a0-60c6-42fa-9b4c-b40df0a1762e');
     
     try {
       const response = await fetch(API_URL, {

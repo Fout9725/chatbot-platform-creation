@@ -110,12 +110,22 @@ const Profile = () => {
                 <p className="text-xs text-glass-muted">Интеллект в действии</p>
               </div>
             </Link>
-            <Link to="/dashboard">
-              <Button type="button" variant="ghost" size="sm" className="text-gray-200 hover:text-white hover:bg-white/10">
-                <Icon name="ArrowLeft" size={18} className="mr-2" />
-                Назад
-              </Button>
-            </Link>
+            <div className="flex items-center gap-2">
+              {user?.role === 'admin' && (
+                <Link to="/admin">
+                  <Button type="button" variant="outline" size="sm" className="border-amber-500/30 text-amber-300 hover:text-amber-200 hover:bg-amber-500/10">
+                    <Icon name="Shield" size={16} className="mr-1.5" />
+                    Админ-панель
+                  </Button>
+                </Link>
+              )}
+              <Link to="/dashboard">
+                <Button type="button" variant="ghost" size="sm" className="text-gray-200 hover:text-white hover:bg-white/10">
+                  <Icon name="ArrowLeft" size={18} className="mr-2" />
+                  Назад
+                </Button>
+              </Link>
+            </div>
           </div>
         </div>
       </header>
@@ -138,6 +148,7 @@ const Profile = () => {
               avatar={user?.avatar}
               onChangeAvatar={() => setIsAvatarDialogOpen(true)}
               onLogout={handleLogout}
+              isAdmin={user?.role === 'admin'}
             />
           </div>
 

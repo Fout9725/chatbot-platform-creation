@@ -22,19 +22,24 @@ export default function DraftCard({ d, onOpen, onExport }: { d: GeoDraftListItem
           {d.query_text}
         </p>
       )}
-      {d.published_url && (
-        <a
-          href={d.published_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-xs text-indigo-600 hover:text-indigo-800 mb-2 truncate inline-flex items-center gap-1"
-          onClick={(e) => e.stopPropagation()}
-          title={d.published_url}
-        >
-          <Icon name="ExternalLink" size={11} />
-          <span className="truncate">{d.published_url.replace(/^https?:\/\//, '')}</span>
-        </a>
-      )}
+      {d.publication_urls
+        ? (d.publication_urls.all || []).map((url, i) => (
+            <a key={i} href={url} target="_blank" rel="noopener noreferrer"
+               className="text-xs text-indigo-600 hover:text-indigo-800 mb-1 truncate inline-flex items-center gap-1"
+               onClick={(e) => e.stopPropagation()} title={url}>
+              <Icon name={i === 0 ? 'Link2' : 'ExternalLink'} size={11} />
+              <span className="truncate">{url.replace(/^https?:\/\//, '')}</span>
+            </a>
+          ))
+        : d.published_url && (
+            <a href={d.published_url} target="_blank" rel="noopener noreferrer"
+               className="text-xs text-indigo-600 hover:text-indigo-800 mb-1 truncate inline-flex items-center gap-1"
+               onClick={(e) => e.stopPropagation()} title={d.published_url}>
+              <Icon name="ExternalLink" size={11} />
+              <span className="truncate">{d.published_url.replace(/^https?:\/\//, '')}</span>
+            </a>
+          )
+      }
       <div className="text-xs text-slate-400 mb-3">{formatDate(d.updated_at)}</div>
       <div className="flex gap-2 mt-auto">
         <Button size="sm" variant="outline" className="flex-1" onClick={onOpen}>

@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
 import Icon from '@/components/ui/icon';
+import { useState } from 'react';
 import { GeoPublication } from '@/lib/geo/api';
 import { FilterId, STATUS_LABEL, isInLLM, isInSearch, timeAgo } from './publicationsHelpers';
 
@@ -28,6 +29,7 @@ export default function PublicationsList({
   onOpenNew,
   onResetFilter,
 }: PublicationsListProps) {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   if (isLoading) {
     return <div className="text-slate-500">Загрузка…</div>;
   }
@@ -147,9 +149,13 @@ export default function PublicationsList({
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => { if (confirm('Удалить публикацию?')) onDelete(p.id); }}
+              onClick={() => {
+                if (confirmDeleteId === p.id) { onDelete(p.id); setConfirmDeleteId(null); }
+                else setConfirmDeleteId(p.id);
+              }}
             >
-              <Icon name="Trash2" size={16} className="text-rose-500" />
+              <Icon name="Trash2" size={16} className={confirmDeleteId === p.id ? 'text-rose-700' : 'text-rose-500'} />
+              {confirmDeleteId === p.id && <span className="text-[10px] text-rose-600 ml-1">Точно?</span>}
             </Button>
           </div>
         );

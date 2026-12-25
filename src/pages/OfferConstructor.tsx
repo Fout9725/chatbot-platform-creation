@@ -4,6 +4,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card } from '@/components/ui/card';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
+import { getUrl } from '@/config/api';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -51,7 +52,7 @@ export default function OfferConstructor() {
     setLoading(true);
 
     try {
-      const response = await fetch('https://functions.poehali.dev/d6cbd773-276e-4b10-983b-b0fd08681386', {
+      const response = await fetch(getUrl('d6cbd773-276e-4b10-983b-b0fd08681386'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

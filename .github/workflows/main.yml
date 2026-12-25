@@ -11,4 +11,4 @@ jobs:
     steps:
       - name: Call poll-cron-trigger
         run: |
-          curl -X POST https://functions.poehali.dev/3f3ec925-eb26-4cb8-b957-7c54490ccc71
+          curl -X POST https://functions.intellect-pro.online/3f3ec925-eb26-4cb8-b957-7c54490ccc71

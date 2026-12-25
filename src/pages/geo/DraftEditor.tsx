@@ -13,7 +13,7 @@ export default function DraftEditor({
 }: {
   draft: GeoDraftListItem & { content_md: string };
   onBack: () => void;
-  onSave: (data: { title?: string; content_md?: string; status?: string; published_url?: string | null }) => void;
+  onSave: (data: { title?: string; content_md?: string; status?: string; published_url?: string | null; extra_urls?: string[] }) => void;
   onDelete: () => void;
   isSaving: boolean;
 }) {
@@ -21,7 +21,17 @@ export default function DraftEditor({
   const [content, setContent] = useState(draft.content_md);
   const [status, setStatus] = useState(draft.status);
   const [publishedUrl, setPublishedUrl] = useState(draft.published_url || '');
+  const initExtra = draft.publication_urls?.extra_urls || [];
+  const [extraUrls, setExtraUrls] = useState<string[]>(initExtra.length > 0 ? initExtra : ['']);
   const wc = (content.match(/\w+/g) || []).length;
+
+  const addExtraUrl = () => setExtraUrls([...extraUrls, '']);
+  const removeExtraUrl = (i: number) => setExtraUrls(extraUrls.filter((_, idx) => idx !== i));
+  const setExtraUrl = (i: number, v: string) => {
+    const next = [...extraUrls];
+    next[i] = v;
+    setExtraUrls(next);
+  };
 
   const handleSave = () => {
     if (status === 'published' && !publishedUrl.trim()) {
@@ -40,11 +50,13 @@ export default function DraftEditor({
       });
       return;
     }
+    const filteredExtra = extraUrls.map(s => s.trim()).filter(Boolean);
     onSave({
       title,
       content_md: content,
       status,
       published_url: publishedUrl.trim() || null,
+      extra_urls: filteredExtra.length > 0 ? filteredExtra : undefined,
     });
   };
 
@@ -82,6 +94,47 @@ export default function DraftEditor({
         </div>
       )}
 
+      {(draft.publication_urls?.all?.length || 0) > 1 && (
+        <div className="mb-4 p-3 rounded-lg border bg-blue-50 border-blue-200">
+          <div className="text-xs font-medium text-blue-800 mb-2">Опубликовано на площадках ({draft.publication_urls!.all.length}):</div>
+          <div className="space-y-1">
+            {draft.publication_urls!.all.map((url, i) => (
+              <a key={i} href={url} target="_blank" rel="noopener noreferrer"
+                 className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 truncate"
+                 title={url}>
+                <Icon name="ExternalLink" size={11} className="flex-shrink-0" />
+                <span className="truncate">{url}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {draft.publication_urls && draft.publication_urls.all.length === 1 && (
+        <div className="mb-4 p-2 rounded-lg border bg-blue-50/50 border-blue-100">
+          <div className="text-xs text-blue-700 flex items-center gap-1">
+            <Icon name="ExternalLink" size={11} className="flex-shrink-0" />
+            <span>Публикация:</span>
+            <a href={draft.publication_urls.all[0]} target="_blank" rel="noopener noreferrer"
+               className="text-blue-600 hover:text-blue-800 truncate" title={draft.publication_urls.all[0]}>
+              {draft.publication_urls.all[0].replace(/^https?:\/\//, '')}
+            </a>
+          </div>
+        </div>
+      )}
+
+      {!draft.publication_urls && draft.published_url && (
+        <div className="mb-4 p-2 rounded-lg border bg-slate-50 border-slate-200">
+          <div className="text-xs text-slate-600 flex items-center gap-1">
+            <Icon name="ExternalLink" size={11} />
+            <a href={draft.published_url} target="_blank" rel="noopener noreferrer"
+               className="text-indigo-600 hover:text-indigo-800 truncate" title={draft.published_url}>
+              {draft.published_url.replace(/^https?:\/\//, '')}
+            </a>
+          </div>
+        </div>
+      )}
+
       {/* Поле URL — обязательное при статусе "опубликован" */}
       {(status === 'published' || status === 'ready') && (
         <div className={`mb-4 p-3 rounded-lg border ${
@@ -104,6 +157,34 @@ export default function DraftEditor({
             placeholder="https://example.com/blog/article-name"
             className="bg-white"
           />
+
+          {/* Дополнительные площадки */}
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-600">Другие площадки (необязательно)</span>
+              <button type="button" onClick={addExtraUrl}
+                className="text-xs text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
+                <Icon name="Plus" size={12} /> Добавить
+              </button>
+            </div>
+            {extraUrls.map((u, i) => (
+              <div key={i} className="flex items-center gap-1.5">
+                <Input
+                  value={u}
+                  onChange={(e) => setExtraUrl(i, e.target.value)}
+                  placeholder="https://example.com/platform/article"
+                  className="bg-white text-xs h-8"
+                />
+                {extraUrls.length > 1 && (
+                  <button type="button" onClick={() => removeExtraUrl(i)}
+                    className="text-rose-400 hover:text-rose-600 flex-shrink-0">
+                    <Icon name="X" size={14} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
           {status === 'published' && (
             <p className="text-[11px] text-slate-600 mt-1.5">
               💡 После сохранения статья появится в разделе «Публикации»

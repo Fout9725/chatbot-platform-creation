@@ -19,11 +19,14 @@ const TOC: Section[] = [
   { id: 'content', title: 'Шаг 4. Контент: генерация и импорт своих статей', icon: 'FileText' },
   { id: 'publications', title: 'Шаг 5. Публикации и проверка цитирования', icon: 'Send' },
   { id: 'analytics', title: 'Аналитика: SOV, тональность, покрытие', icon: 'BarChart3' },
+  { id: 'recommendations', title: 'Рекомендации и отчёт по анализу', icon: 'ListChecks' },
   { id: 'aeo-checklist', title: 'AEO/GEO чек-лист: как попасть в ответы ИИ', icon: 'ListChecks' },
   { id: 'faq-method', title: 'FAQ-метод продвижения бренда', icon: 'HelpCircle' },
   { id: 'platforms', title: 'Где публиковать (площадки и форматы)', icon: 'Globe' },
   { id: 'metrics', title: 'Метрики и KPI: что отслеживать', icon: 'TrendingUp' },
   { id: 'troubleshoot', title: 'Решение проблем (опрос, ошибки, парсинг)', icon: 'AlertCircle' },
+  { id: 'api-keys', title: 'API-ключи: Reddit, YouTube и внешние сервисы', icon: 'Key' },
+  { id: 'geo2026', title: 'GEO в 2026: что изменилось', icon: 'TrendingUp' },
   { id: 'plan', title: 'План на 30/60/90 дней', icon: 'Calendar' },
 ];
 
@@ -229,17 +232,18 @@ export default function GeoGuide() {
               <h4 className="font-semibold text-slate-900 mt-4">Режим Б — Прикрепить свою статью</h4>
               <p>Если у вас уже есть готовый текст — не нужно генерировать заново.</p>
               <ol className="list-decimal pl-6 space-y-1">
-                <li>Нажмите <b>«Прикрепить свою статью»</b>.</li>
+                <li>Нажмите <b>«Прикрепить свою статью»</b> (или <b>«Массовый импорт»</b> для нескольких файлов).</li>
                 <li>Выберите способ: «Вставить текст» или «Загрузить файл».</li>
-                <li>Поддерживаемые форматы файла: <b>TXT, Markdown (.md), HTML, DOCX, PDF</b>. Размер до 10 МБ.</li>
-                <li>Платформа сама извлечёт текст. Для PDF — постранично, сохраняя структуру абзацев.</li>
+                <li>Поддерживаемые форматы: <b>TXT, Markdown, HTML, DOCX, PDF, PNG, JPG, TIFF, BMP, WEBP</b>. Размер до 20 МБ. Распознаются сканы PDF и изображения (OCR + таблицы).</li>
+                <li>Платформа сама извлечёт текст. Для PDF — постранично, сохраняя структуру абзацев и таблиц.</li>
                 <li>Заполните заголовок (или примите автозаголовок из файла), при желании свяжите с GEO-запросом и укажите ключевые слова.</li>
                 <li>Выберите статус: «Черновик» / «Готов» / «Опубликован» — и нажмите «Прикрепить».</li>
               </ol>
               <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">
-                💡 <b>Про PDF.</b> Если PDF — это фотография страницы или скан без слоя текста,
-                платформа не сможет извлечь текст (нужен OCR). Сохраните документ в Word
-                или экспортируйте в текстовый PDF — тогда всё считается.
+                💡 <b>Про PDF и изображения.</b> Если PDF — скан без текстового слоя,
+                или вы загружаете фото/изображение (PNG, JPG, TIFF, BMP, WEBP),
+                платформа автоматически запустит OCR (Tesseract.js) и распознает текст,
+                включая таблицы. Для наилучшего качества используйте изображения 300+ DPI.
               </div>
             </Section>
 
@@ -267,6 +271,38 @@ export default function GeoGuide() {
                 <li><b>Покрытие запросов</b> — в скольких запросах вы вообще встречаетесь. Если в большом запросе вас вообще нет — это первый кандидат на статью.</li>
                 <li><b>Тренд SOV</b> — динамика по дням/неделям. Хороший график — растущий, ровный.</li>
               </ul>
+            </Section>
+
+            <Section id="recommendations" title="Рекомендации и отчёт по анализу" icon="ListChecks">
+              <p>
+                После каждого опроса система автоматически анализирует все данные и генерирует
+                <b>персональные рекомендации</b> для улучшения AEO/GEO показателей.
+              </p>
+              <p>
+                Перейдите в раздел <Link className="text-indigo-600 hover:underline" to="/geo/recommendations">«Рекомендации»</Link>.
+                Там две вкладки:
+              </p>
+              <ul className="list-disc pl-6 space-y-1">
+                <li>
+                  <b>«Рекомендации»</b> — конкретные action-шаги с приоритетом, описанием ожидаемого
+                  эффекта (impact) и трудоёмкости (effort). Статус можно менять: open → done → dismissed.
+                </li>
+                <li>
+                  <b>«Анализ данных»</b> — полный отчёт о текущем состоянии:
+                  SOV, сентимент, покрытие запросов, публикации, контент, внешние платформы.
+                  Метрики визуализированы: целевые значения и прогресс-бары.
+                </li>
+              </ul>
+              <p>
+                Рекомендации делятся по категориям: <b>content</b> (контент), <b>brand</b> (бренд),
+                <b>queries</b> (запросы), <b>publications</b> (публикации), <b>monitoring</b> (мониторинг).
+                Каждая рекомендация имеет severity: high / medium / low.
+              </p>
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm">
+                💡 <b>Совет.</b> После каждого опроса переходите в «Рекомендации», нажимайте
+                «Сгенерировать» — система обновит рекомендации на основе свежих данных.
+                Выполняйте рекомендации с high-приоритетом в первую очередь.
+              </div>
             </Section>
 
             <Section id="aeo-checklist" title="AEO/GEO чек-лист: как попасть в ответы ИИ" icon="ListChecks">
@@ -361,6 +397,13 @@ export default function GeoGuide() {
                 цитирований, основные темы, слабые места. Сравнивайте с прошлым
                 месяцем.
               </p>
+              <p>
+                Система автоматически формирует отчёт в разделе{' '}
+                <Link className="text-indigo-600 hover:underline" to="/geo/recommendations">
+                  «Рекомендации» → «Анализ данных»
+                </Link>
+                — там уже визуализированы все метрики с прогресс-барами и целевыми значениями.
+              </p>
             </Section>
 
             <Section id="troubleshoot" title="Решение проблем" icon="AlertCircle">
@@ -373,11 +416,12 @@ export default function GeoGuide() {
                 <li><b>«401 unauthorized»</b>. Сессия истекла. Выйдите и войдите снова в /geo/login.</li>
               </ul>
 
-              <h4 className="font-semibold text-slate-900 mt-4">PDF не парсится</h4>
+              <h4 className="font-semibold text-slate-900 mt-4">Файл не парсится</h4>
               <ul className="list-disc pl-6 space-y-1">
-                <li>Это <b>скан/фото</b>, а не текстовый PDF. Прогоните через OCR (например, Adobe Acrobat → «Распознать текст») и загрузите снова.</li>
+                <li><b>Скан PDF или фото</b> — платформа запускает OCR автоматически, но для очень плохого качества (размыто, &lt; 200 DPI) распознавание может быть неточным. Попробуйте сохранить изображение в более высоком разрешении.</li>
                 <li>PDF защищён паролем — снимите защиту.</li>
-                <li>Слишком большой файл (&gt; 10 МБ). Разбейте на части или экспортируйте в DOCX.</li>
+                <li>Слишком большой файл (&gt; 20 МБ). Разбейте на части.</li>
+                <li><b>Изображение</b> — поддерживаются PNG, JPG, TIFF, BMP, WEBP. Если текст не распознаётся, проверьте, что он чёткий и горизонтально ориентирован.</li>
               </ul>
 
               <h4 className="font-semibold text-slate-900 mt-4">Бренд найден, но не засчитан</h4>
@@ -389,6 +433,103 @@ export default function GeoGuide() {
                 Опубликуйте 2–3 FAQ-статьи на крупных площадках и подождите 3–4 недели.
                 Не работает только в одном случае: если бренд совсем новый и нигде не
                 упоминается. Тогда — наращивайте присутствие на vc.ru, Habr, Дзене.
+              </p>
+            </Section>
+
+            <Section id="api-keys" title="API-ключи: Reddit, YouTube и внешние сервисы" icon="Key">
+              <p>
+                Для мониторинга Reddit и YouTube платформа использует официальные API, которые требуют
+                отдельных ключей доступа. Ключи вводятся <b>per-tenant</b> — у каждого tenant-а свои,
+                хранятся в зашифрованной БД.
+              </p>
+              <p>
+                Перейдите в <Link className="text-indigo-600 hover:underline" to="/geo/settings">«Настройки»</Link>, раздел
+                «API-ключи внешних платформ». Там три поля.
+              </p>
+
+              <h4 className="font-semibold text-slate-900 mt-4">Reddit Client ID и Client Secret</h4>
+              <p className="text-sm text-slate-500 mb-2">
+                Reddit регулирует доступ к API через Responsible Builder Policy, Developer Terms
+                и Data API Terms. <b>Коммерческое использование требует явного письменного разрешения</b>.
+                Подайте заявку на
+                <a href="https://support.reddithelp.com/hc/en-us/requests/new?ticket_form_id=14868593862164&amp;tf_42139884615700=api_request_type_enterprise_clone" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline"> форму Enterprise-доступа</a>
+                и дождитесь подтверждения.
+              </p>
+              <ol className="list-decimal pl-6 space-y-1">
+                <li>Ознакомьтесь с <a href="https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Responsible Builder Policy</a>, <a href="https://redditinc.com/policies/developer-terms" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Developer Terms</a> и <a href="https://redditinc.com/policies/data-api-terms" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Data API Terms</a>.</li>
+                <li>Зайдите на <a href="https://www.reddit.com/prefs/apps" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">reddit.com/prefs/apps</a> (требуется аккаунт Reddit). Нажмите «Create App» или «Create Another App».</li>
+                <li>Выберите тип <b>Script</b> (personal use script).</li>
+                <li>Заполните <b>name</b> (например «GEO Monitor — [бренд]»), <b>description</b> и <b>about url</b> — укажите реальное назначение (требование прозрачности).</li>
+                <li>В поле <b>redirect uri</b> укажите <code>https://reddit.com</code> (обязательное поле; для Script-приложений редирект не используется).</li>
+                <li>Нажмите «Create App». В карточке приложения скопируйте <b>Client ID</b> (под названием) и <b>Secret</b> (рядом с пометкой «secret»).</li>
+                <li>Введите их в разделе <Link className="text-indigo-600 hover:underline" to="/geo/credentials">API-ключи</Link> и нажмите «Сохранить ключи».</li>
+              </ol>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+                ⚠️ <b>Важно.</b> Платформа использует ключи только для <b>чтения публичных данных</b>
+                (посты, комментарии, метаданные) на серверной стороне. Данные не передаются третьим
+                лицам, не используются для обучения ML/AI. Платформа не публикует, не голосует и не
+                манипулирует контентом Reddit. Соблюдайте лимиты (не более 60 запросов/мин).
+                Нарушение политики ведёт к отзыву токенов и блокировке приложения. Если ключи
+                неверны — в истории запусков появится ошибка «401 Unauthorized».
+              </div>
+
+              <h4 className="font-semibold text-slate-900 mt-4">YouTube Data API Key</h4>
+              <ol className="list-decimal pl-6 space-y-1">
+                <li>Зайдите в <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Google Cloud Console</a>.</li>
+                <li>Создайте проект (или выберите существующий).</li>
+                <li>Перейдите в <b>«APIs &amp; Services» → «Library»</b>.</li>
+                <li>Найдите <b>«YouTube Data API v3»</b> и нажмите <b>「Enable」</b>.</li>
+                <li>Перейдите в <b>「Credentials」</b> → <b>「Create Credentials」</b> → <b>「API Key」</b>.</li>
+                <li>Скопируйте созданный ключ и введите его в разделе <Link className="text-indigo-600 hover:underline" to="/geo/credentials">API-ключи</Link>. Нажмите «Сохранить ключи».</li>
+              </ol>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+                💡 <b>Совет.</b> В Google Cloud Console можно ограничить API-ключ только YouTube Data API,
+                чтобы ключ нельзя было использовать для других сервисов Google. В настройках ключа
+                укажите «API restrictions» → «YouTube Data API v3».
+              </div>
+
+              <h4 className="font-semibold text-slate-900 mt-4">Проверка работы</h4>
+              <p>
+                После ввода ключей откройте раздел <Link className="text-indigo-600 hover:underline" to="/geo/platforms">«Платформы»</Link>
+                и запустите тестовый мониторинг Reddit или YouTube. Если ключи корректны —
+                появятся первые упоминания. Если нет — в истории запусков будет ошибка.
+              </p>
+            </Section>
+
+            <Section id="geo2026" title="GEO в 2026: что изменилось" icon="TrendingUp">
+              <h4 className="font-semibold text-slate-900">Google официально признал GEO частью SEO</h4>
+              <p>
+                В 2026 году Google выпустил документацию <b>«Optimizing your website for generative AI features on Google Search»</b>,
+                в которой впервые официально заявил: «оптимизация для генеративного AI-поиска — это оптимизация для поискового опыта,
+                а значит — это SEO». До этого позиция Google была неформальной (конференции, блоги).
+              </p>
+
+              <h4 className="font-semibold text-slate-900 mt-4">Фокус сместился с ключевых слов на семантическую релевантность</h4>
+              <p>
+                Если в 2024–2025 GEO строился вокруг «подставь ключевое слово в FAQ-блок», то к 2026 приоритетом стала
+                <b>семантическая релевантность</b> — насколько глубоко и всесторонне контент раскрывает тему.
+                Нейросети научились объединять информацию из разных источников и отдавать предпочтение тем,
+                которые покрывают тему целостно, а не отдельные её фрагменты.
+              </p>
+
+              <h4 className="font-semibold text-slate-900 mt-4">AI-поиск монетизируется</h4>
+              <p>
+                OpenAI и Google начали встраивать рекламу в AI-ответы. ChatGPT Search показывает спонсированные
+                результаты рядом с органическими. Google AI Overviews тестирует рекламные блоки внутри сводок.
+                Это значит, что органическое цитирование бренда станет ещё более ценным — места в ответах
+                становится меньше, конкуренция выше.
+              </p>
+
+              <h4 className="font-semibold text-slate-900 mt-4">Терминология устоялась</h4>
+              <ul className="list-disc pl-6 space-y-1">
+                <li><b>GEO</b> (Generative Engine Optimization) — основной термин для практики продвижения в AI-ответах.</li>
+                <li><b>AEO</b> (Answer Engine Optimization) — подмножество GEO, фокус на прямые короткие ответы.</li>
+                <li><b>LLMO</b> (Large Language Model Optimization) — академический термин; в практике используется редко.</li>
+                <li><b>AIO</b> (Artificial Intelligence Optimization) — устаревший термин, практически вытеснен GEO.</li>
+              </ul>
+              <p>
+                <em>Источник: Wikipedia, Generative Engine Optimization, июнь 2026; Google Search Central,
+                «Optimizing your website for generative AI features», 2026.</em>
               </p>
             </Section>
 

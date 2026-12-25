@@ -1,0 +1,1 @@
+ALTER TABLE geo_brands ADD COLUMN IF NOT EXISTS website_url VARCHAR(500);

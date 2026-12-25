@@ -11,10 +11,17 @@ import hmac
 import hashlib
 import base64
 import time
+import threading
 import urllib.request
 import urllib.error
 import psycopg2
 from psycopg2.extras import RealDictCursor
+from geo_common import get_db, get_tenant, resp, cors_headers
+
+try:
+    from shared import geo_plan_limits
+except ImportError:
+    import geo_plan_limits as geo_plan_limits
 
 
 VSEGPT_BASE = 'https://api.vsegpt.ru/v1/chat/completions'
@@ -24,7 +31,7 @@ YANDEX_GPT_BASE = 'https://llm.api.cloud.yandex.net/foundationModels/v1/completi
 # Для VseGPT прописываем имя модели; YandexGPT вызывается отдельным API.
 PROVIDERS = {
     'openai_gpt4o':     'openai/gpt-4o-mini',
-    'perplexity_sonar': 'perplexity/latest-online',  # см. PROVIDER_MODEL_CANDIDATES — перебор живых id
+    'perplexity_sonar': 'perplexity/sonar-online',  # см. PROVIDER_MODEL_CANDIDATES — перебор живых id
     'yandex_gpt':       'yandex/yandexgpt',  # маркер; реальный вызов — call_yandex_gpt
 }
 
@@ -32,11 +39,11 @@ PROVIDERS = {
 # Пробуем кандидатов по очереди, пока один не сработает. Первый рабочий кешируется в рамках вызова.
 PROVIDER_MODEL_CANDIDATES = {
     'perplexity_sonar': [
-        'perplexity/latest-online',
-        'perplexity/sonar',
-        'perplexity/sonar-pro',
+        'perplexity/sonar-online',
+        'perplexity/sonar-pro-online',
+        'perplexity/sonar-reasoning-pro-online',
+        'perplexity/sonar-r1-online',
         'perplexity/llama-3.1-sonar-large-128k-online',
-        'perplexity/sonar-reasoning',
     ],
     'openai_gpt4o': ['openai/gpt-4o-mini'],
 }
@@ -45,60 +52,17 @@ PROVIDER_MODEL_CANDIDATES = {
 _RESOLVED_MODEL: dict = {}
 
 POSITIVE = {'лучший', 'рекоменд', 'надёжн', 'качествен', 'удобн', 'выгодн',
-            'best', 'recommended', 'great', 'excellent', 'top'}
-NEGATIVE = {'плохой', 'не рекоменд', 'слабый', 'проблем', 'дорог', 'устарел',
-            'bad', 'poor', 'issue', 'avoid', 'worst'}
-
-
-def cors_headers():
-    return {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Auth-Token, X-Cron-Key',
-        'Access-Control-Max-Age': '86400',
-        'Content-Type': 'application/json',
-    }
-
-
-def resp(status, body):
-    return {'statusCode': status, 'headers': cors_headers(), 'isBase64Encoded': False,
-            'body': json.dumps(body, ensure_ascii=False, default=str)}
-
-
-def b64url_decode(s: str) -> bytes:
-    pad = '=' * (-len(s) % 4)
-    return base64.urlsafe_b64decode(s + pad)
-
-
-def b64url(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
-
-
-def jwt_decode(token: str, secret: str):
-    try:
-        h, p, s = token.split('.')
-        sig_input = f'{h}.{p}'.encode()
-        expected = hmac.new(secret.encode(), sig_input, hashlib.sha256).digest()
-        if not hmac.compare_digest(b64url(expected), s):
-            return None
-        payload = json.loads(b64url_decode(p))
-        if payload.get('exp', 0) < int(time.time()):
-            return None
-        return payload
-    except Exception:
-        return None
-
-
-def get_tenant(headers: dict):
-    token = headers.get('X-Auth-Token') or headers.get('x-auth-token')
-    if not token:
-        return None
-    payload = jwt_decode(token, os.environ.get('GEO_JWT_SECRET', 'dev-secret'))
-    return payload.get('tid') if payload else None
-
-
-def get_db():
-    return psycopg2.connect(os.environ['DATABASE_URL'])
+            'best', 'recommended', 'great', 'excellent', 'top',
+            'помогает', 'эффектив', 'польз', 'достоинств', 'преимуществ',
+            'популярн', 'востребован', 'довольн', 'безопасн', 'надёжно'}
+NEGATIVE = {'плохой', 'не рекоменд', 'слабый', 'дорог', 'устарел',
+            'bad', 'poor', 'issue', 'avoid', 'worst', 'негативн', 'ужасн', 'опасн'}
+# Слова, указывающие на решение проблемы — переключают негативный контекст в нейтральный/позитивный
+SOLUTION_WORDS = {'помогает', 'помогают', 'лечит', 'лечат', 'решает', 'решают',
+                  'справляется', 'снижает', 'уменьшает', 'улучшает', 'полезна',
+                  'рекомендуется', 'эффективен', 'эффективна', 'позволяет',
+                  'может быть полезен', 'может быть полезна', 'используется для',
+                   'направлена на', 'предназначен', 'помощь', 'лечение', 'поддержк'}
 
 
 class BillingError(Exception):
@@ -198,7 +162,7 @@ def call_yandex_gpt(query: str, language: str = 'ru', timeout: int = 20):
     )
     payload = {
         'modelUri': f'gpt://{folder_id}/yandexgpt/latest',
-        'completionOptions': {'stream': False, 'temperature': 0.3, 'maxTokens': 1500},
+        'completionOptions': {'stream': False, 'temperature': 0.3, 'maxTokens': 1500, 'useSearch': True},
         'messages': [
             {'role': 'system', 'text': sys_text},
             {'role': 'user', 'text': query},
@@ -278,14 +242,71 @@ def call_vsegpt(provider: str, query: str, language: str = 'ru', timeout: int = 
     raise RuntimeError(f'Все модели «{provider}» недоступны у провайдера: {last_model_err}')
 
 
+def parse_sources_from_response(res: dict, response_id: str, tenant_id: str, cur) -> int:
+    """Извлекает source_urls из ответов VseGPT и сохраняет в geo_response_sources.
+    VseGPT возвращает citations как [{'url': '...', 'title': '...'}, ...] или ['url1', 'url2'].
+    Perplexity может вернуть citations как список URL-строк.
+    """
+    citations = res.get('citations') or []
+    if not citations and isinstance(res.get('text'), str):
+        cites = re.findall(r'https?://[^\s\)\]\}<>"\']+', res['text'])
+        citations = [{'url': c} for c in cites]
+    count = 0
+    seen_urls = set()
+    for pos, cit in enumerate(citations):
+        if isinstance(cit, str):
+            url = cit.strip().rstrip('.,;:)]}')
+            title = ''
+        elif isinstance(cit, dict):
+            url = (cit.get('url') or cit.get('link') or '').strip()
+            title = (cit.get('title') or cit.get('source') or '')[:512]
+        else:
+            continue
+        if not url or not url.startswith('http'):
+            continue
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+        domain = extract_domain(url)
+        try:
+            cur.execute(
+                'INSERT INTO geo_response_sources '
+                '(tenant_id, response_id, url, domain, title, position, is_paid) '
+                'VALUES (%s, %s, %s, %s, %s, %s, %s)',
+                (tenant_id, response_id, url[:2048], domain, title, pos, False)
+            )
+            count += 1
+        except Exception as exc:
+            print(f'[poll] source save error: {exc}')
+    return count
+
+
+def extract_domain(url: str) -> str:
+    try:
+        from urllib.parse import urlparse
+        host = urlparse(url).hostname or ''
+        return host.replace('www.', '').lower()[:255]
+    except Exception:
+        return ''
+
+
+# Маппинг всех типов кавычек к стандартному апострофу
+_QUOTE_TABLE = str.maketrans({
+    '\u2018': "'", '\u2019': "'", '\u201c': "'", '\u201d': "'",
+    '\u00ab': "'", '\u00bb': "'",
+})
+
+def _normalize_quotes(s: str) -> str:
+    return s.translate(_QUOTE_TABLE)
+
 def find_mentions(text: str, brands):
     """brands: list of dict {id, name, aliases}"""
-    text_lower = text.lower()
+    text_lower = _normalize_quotes(text.lower())
     found = []
     for b in brands:
         names = [b['name']] + (b.get('aliases') or [])
         for name in names:
-            n = name.strip().lower()
+            n = _normalize_quotes(name.strip().lower())
             if not n:
                 continue
             try:
@@ -300,11 +321,17 @@ def find_mentions(text: str, brands):
             snip_lc = snippet.lower()
             pos = sum(1 for w in POSITIVE if w in snip_lc)
             neg = sum(1 for w in NEGATIVE if w in snip_lc)
+            # Контекстная проверка: если рядом есть слова-решения, снижаем вес негатива
+            has_solution_context = any(w in snip_lc for w in SOLUTION_WORDS)
+            if has_solution_context and neg > 0:
+                neg = max(0, neg - 1)
             score = (pos - neg) / max(1, pos + neg)
             if score > 0.2:
                 sentiment = 'positive'
-            elif score < -0.2:
+            elif score < -0.2 and neg >= 2:
                 sentiment = 'negative'
+            elif score < -0.2:
+                sentiment = 'neutral'
             else:
                 sentiment = 'neutral'
             found.append({
@@ -360,9 +387,9 @@ def handler(event, context):
         })
 
 
-# Безопасный лимит общего времени работы функции (Cloud Function timeout ~30 сек).
-# 3 провайдера × (вызов + пауза 1.1с + возможный retry) ≈ 15-25 сек на 1 запрос.
-MAX_TOTAL_SECONDS = 25
+# Лимит времени работы функции на 1 batch (1 запрос, 3 провайдера).
+# 3 провайдера × до 20с + задержки 1.1с × 2 ≈ до 62с.
+MAX_TOTAL_SECONDS = 65
 
 
 def _resolve_project(cur, tenant_id: str, project_id):
@@ -387,6 +414,26 @@ def poll_for_tenant(tenant_id: str, query_id, offset: int = 0, batch_size: int =
     started = time.time()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # Check plan limits
+            cur.execute('SELECT plan, polls_this_month FROM geo_tenants WHERE id = %s', (tenant_id,))
+            tenant_row = cur.fetchone()
+            if not tenant_row:
+                return resp(404, {'error': 'tenant_not_found'})
+            tenant_plan = tenant_row['plan']
+            polls_used = tenant_row['polls_this_month']
+            plan_cfg = geo_plan_limits.get_plan(tenant_plan)
+
+            allowed, remaining = geo_plan_limits.check_plan_limit(tenant_plan, 'polls_this_month', polls_used)
+            if not allowed:
+                return resp(403, {
+                    'error': 'plan_limit_exceeded',
+                    'message': f'Лимит опросов на тарифе "{plan_cfg["label"]}" исчерпан ({plan_cfg["polls_per_month"]}/мес).',
+                    'plan': tenant_plan,
+                    'polls_limit': plan_cfg['polls_per_month'],
+                    'polls_used': polls_used,
+                })
+
+            queries_per_poll_limit = plan_cfg['queries_per_poll']
             if query_id:
                 # Опрос одного запроса — проект берём из самого запроса
                 cur.execute(
@@ -408,14 +455,10 @@ def poll_for_tenant(tenant_id: str, query_id, offset: int = 0, batch_size: int =
                 total_queries = int(cur.fetchone()['c'])
                 cur.execute(
                     'SELECT q.id, q.text, q.language FROM geo_tracked_queries q '
-                    'LEFT JOIN LATERAL ('
-                    '  SELECT MAX(polled_at) AS last_polled '
-                    '  FROM geo_llm_responses r WHERE r.query_id = q.id'
-                    ') lp ON TRUE '
                     'WHERE q.tenant_id = %s AND q.project_id = %s AND q.is_active = TRUE '
-                    'ORDER BY COALESCE(lp.last_polled, q.created_at) ASC, q.id ASC '
+                    'ORDER BY q.id ASC '
                     'LIMIT %s OFFSET %s',
-                    (tenant_id, pid, batch_size, offset)
+                    (tenant_id, pid, min(batch_size, queries_per_poll_limit), offset)
                 )
                 queries = cur.fetchall()
 
@@ -437,12 +480,14 @@ def poll_for_tenant(tenant_id: str, query_id, offset: int = 0, batch_size: int =
             })
 
         billing_blocked = False
+        timed_out = False
         provider_list = list(PROVIDERS.keys())
+        response_texts = []
         for q in queries:
             if billing_blocked:
                 break
-            # Останавливаемся если приближается таймаут — клиент сам дозапросит остаток
             if time.time() - started > MAX_TOTAL_SECONDS:
+                timed_out = True
                 print(f'[poll] time budget exceeded, stopping at polled={polled}')
                 break
             qid = str(q['id'])
@@ -473,6 +518,7 @@ def poll_for_tenant(tenant_id: str, query_id, offset: int = 0, batch_size: int =
                     continue
 
                 any_provider_ok = True
+                response_texts.append(res['text'])
                 try:
                     with conn:
                         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -485,6 +531,10 @@ def poll_for_tenant(tenant_id: str, query_id, offset: int = 0, batch_size: int =
                             )
                             rid = str(cur.fetchone()['id'])
                             total_resp += 1
+
+                            numsrc = parse_sources_from_response(res, rid, tenant_id, cur)
+                            if numsrc > 0:
+                                print(f'[poll] saved {numsrc} sources for response {rid}')
 
                             mentions = find_mentions(res['text'], brands)
                             for m in mentions:
@@ -507,17 +557,43 @@ def poll_for_tenant(tenant_id: str, query_id, offset: int = 0, batch_size: int =
 
         next_offset = None
         if not query_id and not billing_blocked:
-            advanced = offset + len(queries)
-            if advanced < total_queries:
-                next_offset = advanced
+            if timed_out:
+                # Таймаут — сдвигаем offset на число опрошенных запросов,
+                # чтобы не зациклиться на одном батче.
+                if offset < total_queries and polled > 0:
+                    next_offset = offset + max(1, polled)
+            else:
+                advanced = offset + len(queries)
+                if advanced < total_queries:
+                    next_offset = advanced
+
+        # Increment polls_this_month counter
+        if polled > 0:
+            with conn:
+                with conn.cursor() as incr_cur:
+                    incr_cur.execute(
+                        'UPDATE geo_tenants SET polls_this_month = polls_this_month + 1 WHERE id = %s',
+                        (tenant_id,)
+                    )
+
+        # Авто-генерация рекомендаций после завершённого опроса всех запросов
+        if next_offset is None and not billing_blocked and total_queries > 0:
+            try:
+                _trigger_recommendations(tenant_id)
+            except Exception as rec_err:
+                print(f'[poll] generate_recommendations error: {rec_err}')
+            try:
+                _trigger_discover_competitors(tenant_id, pid, response_texts)
+            except Exception as comp_err:
+                print(f'[poll] discover_competitors error: {comp_err}')
 
         # Если ничего не опросили и причина — биллинг, отдаём 402 с человекочитаемой подсказкой
         if billing_blocked and polled == 0:
             return resp(402, {
                 'error': 'provider_billing',
                 'message': (
-                    'У поставщика моделей (VseGPT) недостаточно средств или превышен лимит. '
-                    'Пополните баланс в личном кабинете vsegpt.ru или подождите автоматического сброса дневного лимита, '
+                    'У поставщика моделей недостаточно средств или превышен лимит. '
+                    'Пополните баланс или подождите автоматического сброса дневного лимита, '
                     'затем запустите опрос снова. Если проблема повторяется — напишите администратору @Fou9725.'
                 ),
                 'polled': 0,
@@ -541,3 +617,150 @@ def poll_for_tenant(tenant_id: str, query_id, offset: int = 0, batch_size: int =
         })
     finally:
         conn.close()
+
+
+def _trigger_recommendations(tenant_id):
+    """Асинхронно запускает генерацию рекомендаций после опроса (в отдельном потоке)."""
+    def _do():
+        try:
+            url = os.environ.get('GEO_RECOMMENDATIONS_URL', '')
+            if not url:
+                print('[poll] GEO_RECOMMENDATIONS_URL not set, skipping auto-recommendations')
+                return
+            key = os.environ.get('GEO_INTERNAL_KEY', '')
+            headers = {'Content-Type': 'application/json'}
+            if key:
+                headers['X-Internal-Key'] = key
+            data = json.dumps({'action': 'generate', 'tenant_id': tenant_id}).encode('utf-8')
+            req = urllib.request.Request(url, data=data, headers=headers, method='POST')
+            urllib.request.urlopen(req, timeout=60)
+        except Exception as e:
+            print(f'[poll] trigger_recommendations: {str(e)[:200]}')
+    t = threading.Thread(target=_do, daemon=True)
+    t.start()
+
+
+COMPETITOR_PROMPT = (
+    'Ты — анализатор рынка. Из приведённых ниже ответов AI-ассистентов выдели '
+    'названия брендов, компаний или организаций, которые являются КОНКУРЕНТАМИ '
+    'для бренда «{brand}». Игнорируй сам бренд «{brand}» и его альтернативные названия: {aliases}. '
+    'Верни ТОЛЬКО JSON-массив строк с названиями конкурентов, например: ["Бренд1", "Компания2", "Бренд3"]. '
+    'Если конкурентов нет — верни пустой массив [].\n\nОтветы AI:\n{texts}'
+)
+
+
+def _get_latest_response_texts(tenant_id, project_id, min_count=15, conn=None):
+    """Достаёт последние тексты LLM-ответов из БД (до 30)."""
+    close_after = False
+    if conn is None:
+        conn = get_db()
+        close_after = True
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                'SELECT raw_text FROM geo_llm_responses '
+                'WHERE tenant_id = %s AND query_id IN '
+                '  (SELECT id FROM geo_tracked_queries WHERE project_id = %s) '
+                'ORDER BY created_at DESC LIMIT 30',
+                (tenant_id, project_id))
+            return [r['raw_text'] for r in cur.fetchall() if r['raw_text']]
+    finally:
+        if close_after:
+            conn.close()
+
+
+def _trigger_discover_competitors(tenant_id, project_id, response_texts):
+    """Асинхронно ищет и добавляет конкурентов бренда из ответов LLM."""
+    texts = list(response_texts) if response_texts else []
+
+    def _do():
+        try:
+            conn = get_db()
+            try:
+                # Если с батча пришло мало текстов — добираем из БД
+                if len(texts) < 5:
+                    db_texts = _get_latest_response_texts(tenant_id, project_id, conn=conn)
+                    seen = set(t[:200] for t in texts)
+                    for t in db_texts:
+                        if t[:200] not in seen:
+                            texts.append(t)
+                            seen.add(t[:200])
+                if not texts:
+                    return
+
+                sample_size = min(len(texts), 15)
+                combined = '\n---\n'.join(texts[:sample_size])
+                if len(combined) > 12000:
+                    combined = combined[:12000]
+
+                with conn:
+                    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                        cur.execute(
+                            'SELECT id, name, aliases FROM geo_brands '
+                            'WHERE tenant_id = %s AND project_id = %s AND is_own = TRUE LIMIT 1',
+                            (tenant_id, project_id))
+                        own = cur.fetchone()
+                        if not own:
+                            return
+                        bname = own['name']
+                        aliases_str = ', '.join(own['aliases'] or []) if own['aliases'] else ''
+                        prompt = COMPETITOR_PROMPT.format(brand=bname, aliases=aliases_str, texts=combined)
+                        api_key = os.environ.get('VSEGPT_API_KEY', '')
+                        if not api_key:
+                            return
+                        payload = json.dumps({
+                            'model': 'openai/gpt-4o-mini',
+                            'messages': [{'role': 'user', 'content': prompt}],
+                            'temperature': 0.1, 'max_tokens': 500,
+                        }).encode()
+                        req = urllib.request.Request(
+                            VSEGPT_BASE, data=payload, method='POST',
+                            headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'})
+                        with urllib.request.urlopen(req, timeout=30) as r:
+                            body = json.loads(r.read())
+                        raw = body['choices'][0]['message'].get('content', '')
+                        raw = raw.strip()
+                        # Удаляем код-блоки markdown, если GPT их завернул
+                        if raw.startswith('```'):
+                            raw = raw.removeprefix('```json').removeprefix('```').strip()
+                            if raw.endswith('```'):
+                                raw = raw[:-3].strip()
+                        # Ищем JSON-массив в тексте (на случай пояснений до/после)
+                        if not raw.startswith('['):
+                            import re as _re
+                            m = _re.search(r'\[.*?\]', raw, _re.DOTALL)
+                            raw = m.group(0) if m else raw
+                        competitors = json.loads(raw) if raw.startswith('[') else []
+                        if not isinstance(competitors, list):
+                            return
+                        existing = set()
+                        cur.execute(
+                            'SELECT name FROM geo_brands WHERE tenant_id = %s AND project_id = %s',
+                            (tenant_id, project_id))
+                        for row in cur.fetchall():
+                            existing.add(row['name'].lower().strip())
+                        added = 0
+                        for comp in competitors[:10]:
+                            cname = (comp or '').strip(' "\'«»')
+                            if not cname or len(cname) < 3:
+                                continue
+                            if cname.lower() in existing:
+                                continue
+                            try:
+                                cur.execute(
+                                    'INSERT INTO geo_brands (tenant_id, project_id, name, is_own) '
+                                    'VALUES (%s, %s, %s, FALSE)',
+                                    (tenant_id, project_id, cname))
+                                existing.add(cname.lower())
+                                added += 1
+                            except Exception:
+                                pass
+                        if added:
+                            print(f'[poll] auto-discovered {added} competitors for {bname}')
+            finally:
+                conn.close()
+        except Exception as e:
+            print(f'[poll] _trigger_discover_competitors: {str(e)[:300]}')
+
+    t = threading.Thread(target=_do, daemon=True)
+    t.start()

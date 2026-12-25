@@ -62,15 +62,16 @@ export default function ImportArticleContentTab({
         >
           <Icon name="FileUp" size={36} className="text-slate-400 mx-auto mb-2" />
           <div className="text-sm font-medium">
-            {pickedFileName ? pickedFileName : 'Нажмите, чтобы выбрать файл'}
+            {pickedFileName || 'Нажмите, чтобы выбрать файлы'}
           </div>
           <div className="text-xs text-slate-400 mt-1">
-            TXT · Markdown · HTML · DOCX · PDF (до 10 МБ)
+            TXT · Markdown · HTML · DOCX · PDF · JPG · PNG · RTF · ODT (до 10 МБ)
           </div>
           <input
             ref={fileInputRef}
             type="file"
             accept={ACCEPTED}
+            multiple
             onChange={onFileChange}
             className="hidden"
           />

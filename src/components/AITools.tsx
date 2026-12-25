@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
+import { getUrl } from '@/config/api';
 
 interface AIToolsProps {
   botId?: number;
@@ -39,7 +40,7 @@ const AITools = ({ botId }: AIToolsProps) => {
     setIsProcessing(true);
 
     try {
-      const response = await fetch('https://functions.poehali.dev/a696f2e4-4a9d-42e0-b0b3-05ac55b4531f', {
+      const response = await fetch(getUrl('a696f2e4-4a9d-42e0-b0b3-05ac55b4531f'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -89,7 +90,7 @@ const AITools = ({ botId }: AIToolsProps) => {
     setIsProcessing(true);
 
     try {
-      const response = await fetch('https://functions.poehali.dev/a696f2e4-4a9d-42e0-b0b3-05ac55b4531f', {
+      const response = await fetch(getUrl('a696f2e4-4a9d-42e0-b0b3-05ac55b4531f'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -138,7 +139,7 @@ const AITools = ({ botId }: AIToolsProps) => {
     setIsProcessing(true);
 
     try {
-      const response = await fetch('https://functions.poehali.dev/a696f2e4-4a9d-42e0-b0b3-05ac55b4531f', {
+      const response = await fetch(getUrl('a696f2e4-4a9d-42e0-b0b3-05ac55b4531f'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

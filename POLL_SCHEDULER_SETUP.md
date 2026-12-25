@@ -56,7 +56,7 @@ yc serverless trigger create timer \
   --invoke-function-service-account-id <YOUR_SERVICE_ACCOUNT_ID> \
   --invoke-http \
   --http-method POST \
-  --http-url "https://functions.poehali.dev/6937f818-f5ef-4075-afb4-48594cb1a442" \
+  --http-url "https://functions.intellect-pro.online/6937f818-f5ef-4075-afb4-48594cb1a442" \
   --description "Автоматическая отправка запланированных опросов каждую минуту"
 ```
 
@@ -78,7 +78,7 @@ yc serverless trigger list
    - **Cron-выражение**: `*/1 * * * ? *` (каждую минуту)
    - **Вызываемый ресурс**: HTTP-запрос
    - **HTTP-метод**: POST
-   - **URL**: `https://functions.poehali.dev/6937f818-f5ef-4075-afb4-48594cb1a442`
+   - **URL**: `https://functions.intellect-pro.online/6937f818-f5ef-4075-afb4-48594cb1a442`
    - **Сервисный аккаунт**: Выберите из списка (нужна роль `functions.functionInvoker`)
 6. Нажмите **Создать**
 
@@ -109,7 +109,7 @@ LIMIT 10;
 
 ## 🔧 ТЕХНИЧЕСКИЕ ДЕТАЛИ
 
-- **Worker URL**: `https://functions.poehali.dev/6937f818-f5ef-4075-afb4-48594cb1a442`
+- **Worker URL**: `https://functions.intellect-pro.online/6937f818-f5ef-4075-afb4-48594cb1a442`
 - **Trigger Cron**: `*/1 * * * ? *` - каждую минуту
 - **Логика**: Worker проверяет базу данных на наличие опросов со `status='pending'` и `scheduled_time <= NOW()`
 - **SQL-запрос**: `SELECT ... FROM scheduled_polls WHERE status = 'pending' AND scheduled_time <= NOW()::timestamp`
@@ -126,7 +126,7 @@ LIMIT 10;
 - [UptimeRobot](https://uptimerobot.com) - мониторинг + вызов URL
 
 **Настройка:**
-- **URL для вызова**: `https://functions.poehali.dev/3f3ec925-eb26-4cb8-b957-7c54490ccc71`
+- **URL для вызова**: `https://functions.intellect-pro.online/3f3ec925-eb26-4cb8-b957-7c54490ccc71`
 - **Метод**: POST
 - **Частота**: Каждую минуту (`* * * * *`)
 - **Этот URL** вызывает воркер автоматически

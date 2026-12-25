@@ -1,0 +1,13 @@
+import os, psycopg2
+conn = psycopg2.connect(os.environ['DATABASE_URL'])
+cur = conn.cursor()
+cur.execute("SELECT id, name FROM geo_projects LIMIT 10")
+print('Projects:', cur.fetchall())
+cur.execute("SELECT id, email, company FROM geo_users LIMIT 10")
+print('Users:', cur.fetchall())
+cur.execute("SELECT id, name, tenant_id FROM geo_brands LIMIT 10")
+print('Brands:', cur.fetchall())
+cur.execute("SELECT id, text, tenant_id FROM geo_tracked_queries LIMIT 10")
+print('Queries:', cur.fetchall())
+cur.close()
+conn.close()

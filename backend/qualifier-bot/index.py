@@ -7,7 +7,7 @@ import psycopg2
 import requests
 from datetime import datetime
 
-from config import (
+from qual_config import (
     WELCOME_TEXT, EXAMPLES_TEXT,
     QUESTION_1_TEXT, QUESTION_1_OPTIONS,
     QUESTION_2_TEXT, QUESTION_2_OPTIONS,
@@ -22,6 +22,10 @@ from config import (
     CALLBACK_MAP, REVERSE_CALLBACK_MAP,
     WELCOME_VIDEO_YANDEX_PUBLIC_URL,
 )
+from tg import (
+    send_message, send_message_inline, send_message_contact_keyboard,
+    remove_keyboard, send_video, answer_callback,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -33,10 +37,18 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "")
 DB_SCHEMA = os.environ.get("MAIN_DB_SCHEMA", "public")
 VSEGPT_API_KEY = os.environ.get("VSEGPT_API_KEY", "")
 
-print(f"[INIT] ADMIN_CHAT_ID loaded: '{ADMIN_CHAT_ID}' (len={len(ADMIN_CHAT_ID)})")
-print(f"[INIT] NOTIFY_CHAT_ID loaded: '{NOTIFY_CHAT_ID}' (len={len(NOTIFY_CHAT_ID)})")
 
-TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
+def _qual_tbl(name):
+    """Return qualified table name based on current platform."""
+    from platform_context import get_platform
+    prefix = "qualifier_vk_" if get_platform() == "vk" else "qualifier_"
+    return f"{DB_SCHEMA}.{prefix}{name}"
+
+
+def _qual_id_col():
+    """Return user ID column name based on current platform."""
+    from platform_context import get_platform
+    return "vk_user_id" if get_platform() == "vk" else "user_id"
 
 # Кэш file_id приветственного видео (чтобы не скачивать каждый раз)
 _welcome_video_file_id = None
@@ -52,21 +64,6 @@ def get_yandex_download_url(public_url):
     except Exception as e:
         logger.error(f"[YANDEX] Failed to get download URL: {e}")
         return None
-
-
-def send_video(chat_id, video, caption=None, reply_markup=None):
-    """Отправить видео через Telegram Bot API. video — URL или file_id."""
-    payload = {
-        "chat_id": chat_id,
-        "video": video,
-    }
-    if caption:
-        payload["caption"] = caption
-        payload["parse_mode"] = "HTML"
-    if reply_markup:
-        payload["reply_markup"] = json.dumps(reply_markup)
-    resp = requests.post(f"{TELEGRAM_API}/sendVideo", json=payload, timeout=60)
-    return resp.json()
 
 
 def send_welcome_video(chat_id, caption=None, buttons=None):
@@ -144,16 +141,7 @@ def db_execute(query, params=None):
     conn = get_db()
     cur = conn.cursor()
     if params:
-        full_query = query
-        for p in params:
-            if p is None:
-                full_query = full_query.replace("%s", "NULL", 1)
-            elif isinstance(p, (int, float)):
-                full_query = full_query.replace("%s", str(p), 1)
-            else:
-                escaped = str(p).replace("'", "''")
-                full_query = full_query.replace("%s", f"'{escaped}'", 1)
-        cur.execute(full_query)
+        cur.execute(query, params)
     else:
         cur.execute(query)
     try:
@@ -165,64 +153,19 @@ def db_execute(query, params=None):
     return rows
 
 
-def send_message(chat_id, text, reply_markup=None):
-    payload = {
-        "chat_id": chat_id,
-        "text": text,
-        "parse_mode": "HTML",
-    }
-    if reply_markup:
-        payload["reply_markup"] = json.dumps(reply_markup)
-    resp = requests.post(f"{TELEGRAM_API}/sendMessage", json=payload, timeout=10)
-    return resp.json()
-
-
-def send_message_inline(chat_id, text, buttons):
-    keyboard = []
-    for btn in buttons:
-        if isinstance(btn, dict):
-            # Already has explicit text/callback_data or url
-            keyboard.append([btn])
-        else:
-            cb_key = REVERSE_CALLBACK_MAP.get(btn, btn[:64])
-            keyboard.append([{"text": btn, "callback_data": cb_key}])
-    reply_markup = {"inline_keyboard": keyboard}
-    return send_message(chat_id, text, reply_markup)
-
-
-def send_message_contact_keyboard(chat_id, text):
-    reply_markup = {
-        "keyboard": [[{"text": "📱 Отправить контакт", "request_contact": True}]],
-        "resize_keyboard": True,
-        "one_time_keyboard": True,
-    }
-    return send_message(chat_id, text, reply_markup)
-
-
-def remove_keyboard(chat_id, text):
-    reply_markup = {"remove_keyboard": True}
-    return send_message(chat_id, text, reply_markup)
-
-
-def answer_callback(callback_query_id):
-    requests.post(f"{TELEGRAM_API}/answerCallbackQuery", json={
-        "callback_query_id": callback_query_id,
-    }, timeout=5)
-
-
 def get_or_create_user(user_id, username, first_name, utm_source=None):
     rows = db_execute(
-        f"SELECT id, current_state FROM {DB_SCHEMA}.qualifier_users WHERE user_id = %s",
+        f"SELECT current_state FROM {_qual_tbl('users')} WHERE {_qual_id_col()} = %s",
         [user_id],
     )
     if rows:
         db_execute(
-            f"UPDATE {DB_SCHEMA}.qualifier_users SET last_active_at = NOW() WHERE user_id = %s",
+            f"UPDATE {_qual_tbl('users')} SET last_active_at = NOW() WHERE {_qual_id_col()} = %s",
             [user_id],
         )
-        return rows[0][1]
+        return rows[0][0]
     db_execute(
-        f"INSERT INTO {DB_SCHEMA}.qualifier_users (user_id, username, first_name, utm_source) VALUES (%s, %s, %s, %s)",
+        f"INSERT INTO {_qual_tbl('users')} ({_qual_id_col()}, username, first_name, utm_source) VALUES (%s, %s, %s, %s)",
         [user_id, username, first_name, utm_source],
     )
     return "start"
@@ -230,14 +173,14 @@ def get_or_create_user(user_id, username, first_name, utm_source=None):
 
 def set_state(user_id, state):
     db_execute(
-        f"UPDATE {DB_SCHEMA}.qualifier_users SET current_state = %s, last_active_at = NOW() WHERE user_id = %s",
+        f"UPDATE {_qual_tbl('users')} SET current_state = %s, last_active_at = NOW() WHERE {_qual_id_col()} = %s",
         [state, user_id],
     )
 
 
 def get_state(user_id):
     rows = db_execute(
-        f"SELECT current_state FROM {DB_SCHEMA}.qualifier_users WHERE user_id = %s",
+        f"SELECT current_state FROM {_qual_tbl('users')} WHERE {_qual_id_col()} = %s",
         [user_id],
     )
     if rows:
@@ -247,30 +190,30 @@ def get_state(user_id):
 
 def save_answer(user_id, field, value):
     rows = db_execute(
-        f"SELECT id FROM {DB_SCHEMA}.qualifier_answers WHERE user_id = %s AND completed_at IS NULL",
+        f"SELECT 1 FROM {_qual_tbl('answers')} WHERE {_qual_id_col()} = %s AND completed_at IS NULL",
         [user_id],
     )
     if not rows:
         db_execute(
-            f"INSERT INTO {DB_SCHEMA}.qualifier_answers (user_id) VALUES (%s)",
+            f"INSERT INTO {_qual_tbl('answers')} ({_qual_id_col()}) VALUES (%s)",
             [user_id],
         )
     db_execute(
-        f"UPDATE {DB_SCHEMA}.qualifier_answers SET {field} = %s WHERE user_id = %s AND completed_at IS NULL",
+        f"UPDATE {_qual_tbl('answers')} SET {field} = %s WHERE {_qual_id_col()} = %s AND completed_at IS NULL",
         [value, user_id],
     )
 
 
 def complete_answers(user_id):
     db_execute(
-        f"UPDATE {DB_SCHEMA}.qualifier_answers SET completed_at = NOW() WHERE user_id = %s AND completed_at IS NULL",
+        f"UPDATE {_qual_tbl('answers')} SET completed_at = NOW() WHERE {_qual_id_col()} = %s AND completed_at IS NULL",
         [user_id],
     )
 
 
 def get_answers(user_id):
     rows = db_execute(
-        f"SELECT niche, pain, automation_level, sales_channel FROM {DB_SCHEMA}.qualifier_answers WHERE user_id = %s ORDER BY id DESC LIMIT 1",
+        f"SELECT niche, pain, automation_level, sales_channel FROM {_qual_tbl('answers')} WHERE {_qual_id_col()} = %s ORDER BY id DESC LIMIT 1",
         [user_id],
     )
     if rows:
@@ -285,23 +228,23 @@ def get_answers(user_id):
 
 def save_lead(user_id, field, value):
     rows = db_execute(
-        f"SELECT id FROM {DB_SCHEMA}.qualifier_leads WHERE user_id = %s AND status = 'new'",
+        f"SELECT 1 FROM {_qual_tbl('leads')} WHERE {_qual_id_col()} = %s AND status = 'new'",
         [user_id],
     )
     if not rows:
         db_execute(
-            f"INSERT INTO {DB_SCHEMA}.qualifier_leads (user_id) VALUES (%s)",
+            f"INSERT INTO {_qual_tbl('leads')} ({_qual_id_col()}) VALUES (%s)",
             [user_id],
         )
     db_execute(
-        f"UPDATE {DB_SCHEMA}.qualifier_leads SET {field} = %s WHERE user_id = %s AND status = 'new'",
+        f"UPDATE {_qual_tbl('leads')} SET {field} = %s WHERE {_qual_id_col()} = %s AND status = 'new'",
         [value, user_id],
     )
 
 
 def get_lead(user_id):
     rows = db_execute(
-        f"SELECT contact_name, contact_phone, contact_telegram, preferred_format, preferred_time FROM {DB_SCHEMA}.qualifier_leads WHERE user_id = %s AND status = 'new' ORDER BY id DESC LIMIT 1",
+        f"SELECT contact_name, contact_phone, contact_telegram, preferred_format, preferred_time FROM {_qual_tbl('leads')} WHERE {_qual_id_col()} = %s AND status = 'new' ORDER BY id DESC LIMIT 1",
         [user_id],
     )
     if rows:
@@ -382,6 +325,11 @@ def generate_ai_solutions(answers):
 
 
 def send_admin_notification(user_id, username, answers, lead):
+    from platform_context import get_platform
+    is_vk = get_platform() == 'vk'
+    # VK platform can't send to Telegram chat IDs, skip admin notification
+    if is_vk:
+        return
     target_chat = NOTIFY_CHAT_ID or ADMIN_CHAT_ID
     if not target_chat:
         logger.warning(f"[ADMIN] No notification chat configured, skipping for user {user_id}")
@@ -391,11 +339,11 @@ def send_admin_notification(user_id, username, answers, lead):
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     contact = lead.get("contact_phone") or lead.get("contact_telegram") or "не указан"
 
-    text = f"""🔔 НОВАЯ ЗАЯВКА НА КОНСУЛЬТАЦИЮ
+    text = f"""НОВАЯ ЗАЯВКА НА КОНСУЛЬТАЦИЮ
 
 👤 Имя: {lead.get('contact_name', 'не указано')}
 📱 Контакт: {contact}
-🔗 Telegram ID: {user_id}
+🔗 {'VK' if is_vk else 'Telegram'} ID: {user_id}
 🔗 Username: @{username if username else 'нет'}
 
 📊 ДАННЫЕ КВАЛИФИКАЦИИ:
@@ -410,23 +358,24 @@ def send_admin_notification(user_id, username, answers, lead):
 
 🕐 Заявка создана: {now}"""
 
-    buttons = {
-        "inline_keyboard": [
-            [{"text": "✍️ Написать клиенту", "url": f"tg://user?id={user_id}"}],
-        ]
-    }
+    buttons = {"inline_keyboard": []}
+    if not is_vk:
+        buttons["inline_keyboard"].append(
+            [{"text": "✍️ Написать клиенту", "url": f"tg://user?id={user_id}"}]
+        )
 
     result = send_message(target_chat, text, buttons)
     print(f"[ADMIN] send_message to {target_chat} result: {result}")
 
 
 def handle_start(chat_id, user_id, username, first_name, start_param=None):
+    print(f"[QUALIFIER] handle_start called: chat={chat_id} user={user_id} name={first_name} param={start_param}")
     utm = start_param if start_param and start_param != "start" else None
     get_or_create_user(user_id, username, first_name, utm)
     set_state(user_id, STATES["start"])
 
     db_execute(
-        f"DELETE FROM {DB_SCHEMA}.qualifier_answers WHERE user_id = %s AND completed_at IS NULL",
+        f"DELETE FROM {_qual_tbl('answers')} WHERE {_qual_id_col()} = %s AND completed_at IS NULL",
         [user_id],
     )
 
@@ -443,10 +392,11 @@ def handle_start(chat_id, user_id, username, first_name, start_param=None):
     # Если видео не удалось отправить — отправляем текст как раньше
     if not video_result or not video_result.get("ok"):
         logger.warning("[START] Video send failed, falling back to text message")
-        send_message_inline(chat_id, WELCOME_TEXT, [
+        send_result = send_message_inline(chat_id, WELCOME_TEXT, [
             "Поехали 🚀",
             "Примеры автоматизаций",
         ])
+        logger.info(f"[QUALIFIER] send_message_inline result: ok={send_result.get('ok')} error={send_result.get('error','')[:100]}")
 
     set_state(user_id, STATES["q1"])
 
@@ -455,19 +405,35 @@ def handle_callback(chat_id, user_id, username, callback_data, callback_query_id
     answer_callback(callback_query_id)
     state = get_state(user_id)
 
+    if state == STATES["done"]:
+        send_message(chat_id, "✅ Вы уже отправили заявку. Я свяжусь с вами в ближайшее время!")
+        return
+
     # Resolve short callback key to full text via CALLBACK_MAP
     full_text = CALLBACK_MAP.get(callback_data, callback_data)
 
     if callback_data == "go" or callback_data == "diag_yes":
+        print(f"[QUALIFIER-CB] go/diag_yes: user={user_id} chat={chat_id}")
         db_execute(
-            f"DELETE FROM {DB_SCHEMA}.qualifier_answers WHERE user_id = %s AND completed_at IS NULL",
+            f"DELETE FROM {_qual_tbl('answers')} WHERE {_qual_id_col()} = %s AND completed_at IS NULL",
             [user_id],
         )
-        send_message_inline(chat_id, QUESTION_1_TEXT, QUESTION_1_OPTIONS)
+        result = send_message_inline(chat_id, QUESTION_1_TEXT, QUESTION_1_OPTIONS)
+        print(f"[QUALIFIER-CB] go result: {result.get('ok')} err={result.get('error','')[:80]}", flush=True)
         set_state(user_id, STATES["q1"])
         return
 
+    if callback_data == "go_start":
+        fn_rows = db_execute(
+            f"SELECT first_name FROM {_qual_tbl('users')} WHERE {_qual_id_col()} = %s",
+            [user_id],
+        )
+        fn = fn_rows[0][0] if fn_rows else ""
+        handle_start(chat_id, user_id, username, fn)
+        return
+
     if callback_data == "examples":
+        print(f"[QUALIFIER-CB] examples: user={user_id}")
         send_message_inline(chat_id, EXAMPLES_TEXT, [
             "Да, пройти диагностику",
             "Сразу на консультацию",
@@ -475,12 +441,13 @@ def handle_callback(chat_id, user_id, username, callback_data, callback_query_id
         return
 
     if callback_data == "consult_now":
+        print(f"[QUALIFIER-CB] consult_now: user={user_id}")
         db_execute(
-            f"DELETE FROM {DB_SCHEMA}.qualifier_answers WHERE user_id = %s AND completed_at IS NULL",
+            f"DELETE FROM {_qual_tbl('answers')} WHERE {_qual_id_col()} = %s AND completed_at IS NULL",
             [user_id],
         )
         db_execute(
-            f"INSERT INTO {DB_SCHEMA}.qualifier_answers (user_id) VALUES (%s)",
+            f"INSERT INTO {_qual_tbl('answers')} ({_qual_id_col()}) VALUES (%s)",
             [user_id],
         )
         send_message(chat_id, CONSULTATION_TEXT)
@@ -489,6 +456,7 @@ def handle_callback(chat_id, user_id, username, callback_data, callback_query_id
         return
 
     if callback_data in ["q1_1", "q1_2", "q1_3", "q1_4", "q1_5"]:
+        print(f"[QUALIFIER-CB] q1 answer: user={user_id} data={callback_data}")
         if callback_data == "q1_5":
             send_message(chat_id, "Напишите вашу нишу в 1-2 словах:")
             set_state(user_id, STATES["q1_custom"])
@@ -499,24 +467,28 @@ def handle_callback(chat_id, user_id, username, callback_data, callback_query_id
         return
 
     if callback_data in ["q2_1", "q2_2", "q2_3", "q2_4", "q2_5"]:
+        print(f"[QUALIFIER-CB] q2 answer: user={user_id} data={callback_data}")
         save_answer(user_id, "pain", full_text)
         send_message_inline(chat_id, QUESTION_3_TEXT, QUESTION_3_OPTIONS)
         set_state(user_id, STATES["q3"])
         return
 
     if callback_data in ["q3_1", "q3_2", "q3_3"]:
+        print(f"[QUALIFIER-CB] q3 answer: user={user_id} data={callback_data}")
         save_answer(user_id, "automation_level", full_text)
         send_message_inline(chat_id, QUESTION_4_TEXT, QUESTION_4_OPTIONS)
         set_state(user_id, STATES["q4"])
         return
 
     if callback_data in ["q4_1", "q4_2", "q4_3", "q4_4", "q4_5", "q4_6"]:
+        print(f"[QUALIFIER-CB] q4 answer: user={user_id} data={callback_data}")
         save_answer(user_id, "sales_channel", full_text)
         complete_answers(user_id)
         show_results(chat_id, user_id)
         return
 
     if callback_data == "show_case":
+        print(f"[QUALIFIER-CB] show_case: user={user_id}")
         answers = get_answers(user_id)
         niche = answers.get("niche", "")
         case_text = get_case_for_niche(niche)
@@ -527,18 +499,21 @@ def handle_callback(chat_id, user_id, username, callback_data, callback_query_id
         return
 
     if callback_data == "want_consult" or callback_data == "want_same":
+        print(f"[QUALIFIER-CB] want_consult/same: user={user_id}")
         send_message(chat_id, CONSULTATION_TEXT)
         send_message(chat_id, ASK_NAME_TEXT)
         set_state(user_id, STATES["ask_name"])
         return
 
     if callback_data in ["fmt_1", "fmt_2", "fmt_3", "fmt_4"]:
+        print(f"[QUALIFIER-CB] format: user={user_id} data={callback_data}")
         save_lead(user_id, "preferred_format", full_text)
         send_message_inline(chat_id, ASK_TIME_TEXT, TIME_OPTIONS)
         set_state(user_id, STATES["ask_time"])
         return
 
     if callback_data in ["time_1", "time_2", "time_3", "time_4"]:
+        print(f"[QUALIFIER-CB] time: user={user_id} data={callback_data}")
         if callback_data == "time_4":
             send_message(chat_id, "Напишите удобное время (по МСК):")
             set_state(user_id, STATES["ask_time_custom"])
@@ -550,16 +525,8 @@ def handle_callback(chat_id, user_id, username, callback_data, callback_query_id
     if callback_data == "go_channel":
         return
 
-    if callback_data == "go_start":
-        first_name_rows = db_execute(
-            f"SELECT first_name FROM {DB_SCHEMA}.qualifier_users WHERE user_id = %s",
-            [user_id],
-        )
-        fn = first_name_rows[0][0] if first_name_rows else ""
-        handle_start(chat_id, user_id, username, fn)
-        return
-
     if callback_data == "sign_consult":
+        print(f"[QUALIFIER-CB] sign_consult: user={user_id}")
         send_message(chat_id, CONSULTATION_TEXT)
         send_message(chat_id, ASK_NAME_TEXT)
         set_state(user_id, STATES["ask_name"])
@@ -573,15 +540,21 @@ def show_results(chat_id, user_id):
     solutions_text = build_solutions_text(pain)
     send_message(chat_id, solutions_text)
 
-    ai_addition = generate_ai_solutions(answers)
-    if ai_addition:
-        send_message(chat_id, f"💡 <b>Персональная рекомендация:</b>\n\n{ai_addition}")
-
     send_message_inline(chat_id, "Что дальше?", [
         {"text": "Покажите пример из реального бизнеса", "callback_data": "show_case"},
         {"text": "Хочу разобрать это на консультации", "callback_data": "want_consult"},
     ])
     set_state(user_id, STATES["results"])
+
+    import threading
+    def ai_followup():
+        try:
+            ai_addition = generate_ai_solutions(answers)
+            if ai_addition:
+                send_message(chat_id, f"💡 <b>Персональная рекомендация:</b>\n\n{ai_addition}")
+        except Exception:
+            pass
+    threading.Thread(target=ai_followup, daemon=True).start()
 
 
 def finalize_lead(chat_id, user_id, username):
@@ -609,6 +582,10 @@ def finalize_lead(chat_id, user_id, username):
 
 def handle_text_message(chat_id, user_id, username, text):
     state = get_state(user_id)
+
+    if state == STATES["done"]:
+        send_message(chat_id, "✅ Вы уже отправили заявку. Я свяжусь с вами в ближайшее время!")
+        return
 
     if state == STATES["q1_custom"]:
         save_answer(user_id, "niche", text.strip())
@@ -680,6 +657,21 @@ def handle_contact(chat_id, user_id, username, contact):
         set_state(user_id, STATES["ask_format"])
 
 
+def is_update_processed(update_id):
+    rows = db_execute(
+        f"SELECT 1 FROM {_qual_tbl('processed_updates')} WHERE update_id = %s",
+        [update_id],
+    )
+    return len(rows) > 0
+
+
+def mark_update_processed(update_id):
+    db_execute(
+        f"INSERT INTO {_qual_tbl('processed_updates')} (update_id) VALUES (%s) ON CONFLICT DO NOTHING",
+        [update_id],
+    )
+
+
 def handler(event, context):
     """Обработчик Telegram webhook для бота-квалификатора предпринимателей."""
     if event.get("httpMethod") == "OPTIONS":
@@ -717,6 +709,12 @@ def handler(event, context):
             "body": json.dumps({"status": "ok"}),
         }
 
+    update_id = body.get("update_id")
+    if update_id and is_update_processed(update_id):
+        return {"statusCode": 200, "headers": {"Access-Control-Allow-Origin": "*"}, "body": "ok"}
+    if update_id:
+        mark_update_processed(update_id)
+
     try:
         if "callback_query" in body:
             cq = body["callback_query"]
@@ -729,6 +727,13 @@ def handler(event, context):
 
         elif "message" in body:
             msg = body["message"]
+            print(f"[QUALIFIER] message received: chat={msg.get('chat',{}).get('id')} "
+                  f"user={msg.get('from',{}).get('id')} "
+                  f"text={msg.get('text','')[:50]} "
+                  f"is_bot_reply={msg.get('_is_bot_reply')}")
+            # Skip bot's own replies (VK message_reply events)
+            if msg.get('_is_bot_reply'):
+                return {"statusCode": 200, "headers": {"Access-Control-Allow-Origin": "*"}, "body": json.dumps({"status": "ok"})}
             chat_id = msg["chat"]["id"]
             user_id = msg["from"]["id"]
             username = msg["from"].get("username", "")

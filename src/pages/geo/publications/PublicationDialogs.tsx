@@ -1,4 +1,4 @@
-import { FormEvent } from 'react';
+import { FormEvent, useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -48,6 +48,8 @@ export default function PublicationDialogs({
   historyLoading,
   historyChecks,
 }: PublicationDialogsProps) {
+  const [status, setStatus] = useState(editing?.status || 'live');
+  useEffect(() => { setStatus(editing?.status || 'live'); }, [editing]);
   return (
     <>
       <Dialog open={open || !!editing} onOpenChange={(v) => { if (!v) onClose(); }}>
@@ -56,6 +58,7 @@ export default function PublicationDialogs({
             <DialogTitle>{editing ? 'Редактировать' : 'Новая публикация'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={onSubmit} className="space-y-4">
+            <input type="hidden" name="status" value={status} />
             <div>
               <Label htmlFor="title">Название</Label>
               <Input id="title" name="title" required defaultValue={editing?.title || ''} placeholder="Заголовок статьи" />
@@ -100,6 +103,15 @@ export default function PublicationDialogs({
               <div>
                 <Label htmlFor="platform">Платформа</Label>
                 <Input id="platform" name="platform" defaultValue={editing?.platform || ''} placeholder="VC.ru, Habr…" />
+              </div>
+              <div>
+                <Label htmlFor="pub-status">Статус</Label>
+                <select id="pub-status" value={status} onChange={(e) => setStatus(e.target.value)} className="w-full border rounded-lg h-10 px-3 text-sm">
+                  <option value="live">Опубликовано</option>
+                  <option value="pending">Ожидает</option>
+                  <option value="archived">В архиве</option>
+                  <option value="removed">Снято</option>
+                </select>
               </div>
               {!editing && (
                 <div>

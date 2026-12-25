@@ -17,8 +17,8 @@ RATE_LIMIT = 60
 RATE_WINDOW = 60
 
 ALLOWED_ORIGINS = [
-    'https://poehali.dev',
-    'https://www.poehali.dev',
+    'https://intellect-pro.online',
+    'https://www.intellect-pro.online',
     'http://localhost:5173',
     'http://localhost:3000'
 ]
@@ -242,3 +242,52 @@ def extract_ip(event: Dict[str, Any]) -> str:
         IP адрес клиента
     """
     return event.get('requestContext', {}).get('identity', {}).get('sourceIp', 'unknown')
+
+
+import ipaddress
+import socket
+from urllib.parse import urlparse
+
+
+PRIVATE_NETWORKS = [
+    ipaddress.ip_network('10.0.0.0/8'),
+    ipaddress.ip_network('172.16.0.0/12'),
+    ipaddress.ip_network('192.168.0.0/16'),
+    ipaddress.ip_network('127.0.0.0/8'),
+    ipaddress.ip_network('169.254.0.0/16'),
+    ipaddress.ip_network('::1/128'),
+    ipaddress.ip_network('fc00::/7'),
+    ipaddress.ip_network('fe80::/10'),
+]
+
+
+def check_ssrf_safe(url: str) -> tuple[bool, str]:
+    """
+    Проверка URL на SSRF-безопасность.
+    
+    Args:
+        url: URL для проверки
+        
+    Returns:
+        (True, '') если безопасно, (False, reason) если нет
+    """
+    try:
+        parsed = urlparse(url)
+        if not parsed.hostname:
+            return False, 'Invalid URL'
+        hostname = parsed.hostname
+        # Skip check for known safe domains
+        safe_domains = ('api.vsegpt.ru', 'api.openai.com', 'wikipedia.org',
+                       'wikidata.org', 'youtube.com', 'reddit.com',
+                       'linkedin.com', 'github.com')
+        if any(hostname.endswith(d) for d in safe_domains):
+            return True, ''
+        # Resolve IP
+        ip_str = socket.gethostbyname(hostname)
+        ip = ipaddress.ip_address(ip_str)
+        for net in PRIVATE_NETWORKS:
+            if ip in net:
+                return False, f'SSRF blocked: {hostname} resolves to private IP {ip_str}'
+        return True, ''
+    except Exception as e:
+        return False, f'SSRF check error: {str(e)[:100]}'

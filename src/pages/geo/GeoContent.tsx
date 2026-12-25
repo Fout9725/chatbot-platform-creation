@@ -2,6 +2,7 @@ import { useState, FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { geoApi, GeoDraftListItem } from '@/lib/geo/api';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -16,6 +17,7 @@ export default function GeoContent() {
   const qc = useQueryClient();
   const [genOpen, setGenOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [importDefaultTab, setImportDefaultTab] = useState<'paste' | 'file'>('paste');
   const [editId, setEditId] = useState<string | null>(null);
 
   const draftsQ = useQuery({
@@ -51,12 +53,13 @@ export default function GeoContent() {
   });
 
   const updateMut = useMutation({
-    mutationFn: ({ id, ...data }: { id: string; title?: string; content_md?: string; status?: string; published_url?: string | null }) =>
+    mutationFn: ({ id, ...data }: { id: string; title?: string; content_md?: string; status?: string; published_url?: string | null; extra_urls?: string[] }) =>
       geoApi.content.update(id, data),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['geo-drafts'] });
       qc.invalidateQueries({ queryKey: ['geo-draft'] });
       qc.invalidateQueries({ queryKey: ['geo-publications'] });
+      qc.invalidateQueries({ queryKey: ['geo-pub-check-stats'] });
       if (r.publication_id) {
         toast({
           title: 'Сохранено и добавлено в Публикации',
@@ -100,6 +103,12 @@ export default function GeoContent() {
   };
 
   const drafts = draftsQ.data?.drafts || [];
+  const sortedDrafts = [...drafts].sort((a, b) => {
+    const aArch = a.status === 'archived' ? 1 : 0;
+    const bArch = b.status === 'archived' ? 1 : 0;
+    if (aArch !== bArch) return aArch - bArch;
+    return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+  });
   const lowCoverage = (coverageQ.data?.coverage || []).filter((c) => c.own_mentions === 0 && c.responses > 0);
 
   if (editId && draftQ.data) {
@@ -107,9 +116,7 @@ export default function GeoContent() {
       draft={draftQ.data.draft as GeoDraftListItem & { content_md: string }}
       onBack={() => setEditId(null)}
       onSave={(data) => updateMut.mutate({ id: editId, ...data })}
-      onDelete={() => {
-        if (confirm('Удалить черновик?')) deleteMut.mutate(editId);
-      }}
+      onDelete={() => deleteMut.mutate(editId)}
       isSaving={updateMut.isPending}
     />;
   }
@@ -122,7 +129,11 @@ export default function GeoContent() {
           <p className="text-slate-500 mt-1">Черновики статей под GEO-запросы. Markdown, готов к публикации.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
+          <Button variant="outline" onClick={() => { setImportDefaultTab('file'); setImportOpen(true); }}>
+            <Icon name="Files" size={16} className="mr-2" />
+            Массовый импорт
+          </Button>
+          <Button variant="outline" onClick={() => { setImportDefaultTab('paste'); setImportOpen(true); }}>
             <Icon name="Upload" size={16} className="mr-2" />
             Прикрепить свою статью
           </Button>
@@ -162,7 +173,12 @@ export default function GeoContent() {
       )}
 
       {draftsQ.isLoading ? (
-        <div className="text-slate-500">Загрузка…</div>
+        <div className="space-y-3"><Skeleton className="h-24 w-full rounded-xl" /><Skeleton className="h-24 w-full rounded-xl" /><Skeleton className="h-24 w-full rounded-xl" /></div>
+      ) : draftsQ.isError ? (
+        <div className="bg-white border rounded-2xl p-12 text-center">
+          <Icon name="AlertTriangle" size={40} className="text-rose-300 mx-auto mb-3" />
+          <p className="text-rose-500">Ошибка загрузки черновиков</p>
+        </div>
       ) : drafts.length === 0 ? (
         <div className="bg-white border rounded-2xl p-12 text-center">
           <Icon name="FileText" size={40} className="text-slate-300 mx-auto mb-3" />
@@ -174,7 +190,11 @@ export default function GeoContent() {
               <Icon name="Sparkles" size={16} className="mr-2" />
               Сгенерировать
             </Button>
-            <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <Button variant="outline" onClick={() => { setImportDefaultTab('file'); setImportOpen(true); }}>
+              <Icon name="Files" size={16} className="mr-2" />
+              Массовый импорт
+            </Button>
+            <Button variant="outline" onClick={() => { setImportDefaultTab('paste'); setImportOpen(true); }}>
               <Icon name="Upload" size={16} className="mr-2" />
               Прикрепить свою
             </Button>
@@ -182,7 +202,7 @@ export default function GeoContent() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {drafts.map((d) => (
+          {sortedDrafts.map((d) => (
             <DraftCard
               key={d.id}
               d={d}
@@ -258,6 +278,7 @@ export default function GeoContent() {
         onOpenChange={setImportOpen}
         queries={queriesQ.data?.queries || []}
         onCreated={(id) => setEditId(id)}
+        defaultTab={importDefaultTab}
       />
     </div>
   );

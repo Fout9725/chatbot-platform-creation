@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import Icon from '@/components/ui/icon';
+import { getUrl } from '@/config/api';
 
 interface PlatformStats {
   totalUsers: number;
@@ -23,7 +24,7 @@ const AdminStatsTab = ({ platformStats }: AdminStatsTabProps) => {
   useEffect(() => {
     const syncStats = async () => {
       try {
-        const response = await fetch('https://functions.poehali.dev/28a8e1f1-0c2b-4802-8fbe-0a098fc29bec');
+        const response = await fetch(getUrl('28a8e1f1-0c2b-4802-8fbe-0a098fc29bec'));
         if (!response.ok) throw new Error('API error');
         const data = await response.json();
         

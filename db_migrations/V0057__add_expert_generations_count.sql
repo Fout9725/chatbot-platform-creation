@@ -1,0 +1,1 @@
+ALTER TABLE expert_users ADD COLUMN IF NOT EXISTS generations_count INTEGER DEFAULT 0;

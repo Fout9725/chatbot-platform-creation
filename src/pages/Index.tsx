@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import AuthModal from '@/components/modals/AuthModal';
 import ConstructorModeModal from '@/components/modals/ConstructorModeModal';
 import { useAuth } from '@/contexts/AuthContext';
+import { getUrl } from '@/config/api';
 import HowItWorks from '@/components/landing/HowItWorks';
 import Hero3D from '@/components/hero3d/Hero3D';
 import CtaBlock from '@/components/landing/CtaBlock';
@@ -25,7 +26,7 @@ const Index = () => {
   useEffect(() => {
     const fetchUsers = async () => {
       try {
-        const response = await fetch('https://functions.poehali.dev/28a8e1f1-0c2b-4802-8fbe-0a098fc29bec');
+        const response = await fetch(getUrl('28a8e1f1-0c2b-4802-8fbe-0a098fc29bec'));
         const data = await response.json();
         if (data.users) {
           setTotalUsers(data.users.length);

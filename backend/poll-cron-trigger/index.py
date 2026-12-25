@@ -4,8 +4,8 @@ import urllib.request
 from typing import Dict, Any
 
 # URL'ы внешних воркеров, которые этот cron-триггер пробуждает каждый запуск.
-TELEGRAM_POLL_WORKER_URL = 'https://functions.poehali.dev/6937f818-f5ef-4075-afb4-48594cb1a442'
-GEO_CRON_URL = 'https://functions.poehali.dev/cab0cab4-16c4-4522-95e3-b95f8fb0fb12'
+TELEGRAM_POLL_WORKER_URL = 'https://functions.intellect-pro.online/6937f818-f5ef-4075-afb4-48594cb1a442'
+GEO_CRON_URL = 'https://functions.intellect-pro.online/cab0cab4-16c4-4522-95e3-b95f8fb0fb12'
 
 
 def _call(url: str, payload: dict, timeout: int = 28, extra_headers: dict | None = None):

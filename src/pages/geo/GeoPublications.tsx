@@ -53,10 +53,11 @@ export default function GeoPublications() {
   });
 
   const updateMut = useMutation({
-    mutationFn: ({ id, ...data }: { id: string; title?: string; url?: string; status?: string; notes?: string }) =>
+    mutationFn: ({ id, ...data }: { id: string; title?: string; url?: string; urls?: string[]; status?: string; notes?: string }) =>
       geoApi.publications.update(id, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['geo-publications'] });
+      qc.invalidateQueries({ queryKey: ['geo-pub-check-stats'] });
       setEditing(null);
       toast({ title: 'Сохранено' });
     },
@@ -92,6 +93,47 @@ export default function GeoPublications() {
     onError: (e: Error) => toast({ title: 'Ошибка проверки', description: e.message, variant: 'destructive' }),
   });
 
+  const [checkingAll, setCheckingAll] = useState(false);
+
+  const checkAllMut = useMutation({
+    mutationFn: async () => {
+      const allPubs = qc.getQueryData<{ publications: GeoPublication[] }>(['geo-publications']);
+      const pubs = allPubs?.publications || [];
+      if (!pubs.length) throw new Error('Нет публикаций для проверки');
+      let checked = 0;
+      let found = 0;
+      const results: Array<{ id: string; found: boolean; summary?: string; error?: string }> = [];
+      for (const pub of pubs) {
+        setCheckingId(pub.id);
+        try {
+          const r = await geoApi.publications.check(pub.id);
+          checked++;
+          if (r.found) found++;
+          results.push({ id: pub.id, found: r.found, summary: r.summary });
+          qc.invalidateQueries({ queryKey: ['geo-publications'] });
+        } catch (e: any) {
+          results.push({ id: pub.id, found: false, error: e.message });
+        }
+      }
+      setCheckingId(null);
+      return { checked, found, results };
+    },
+    onMutate: () => setCheckingAll(true),
+    onSettled: () => { setCheckingId(null); setCheckingAll(false); },
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['geo-publications'] });
+      toast({
+        title: `Проверено: ${r.checked}, найдено: ${r.found}`,
+        description: r.results.filter((x) => x.error).length
+          ? `${r.results.filter((x) => x.error).length} с ошибками`
+          : undefined,
+      });
+    },
+    onError: (e: Error) => {
+      toast({ title: 'Ошибка', description: e.message, variant: 'destructive' });
+    },
+  });
+
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -101,6 +143,7 @@ export default function GeoPublications() {
     const query_id = String(fd.get('query_id') || '') || undefined;
     const platform = String(fd.get('platform') || '').trim() || undefined;
     const notes = String(fd.get('notes') || '').trim() || undefined;
+    const status = String(fd.get('status') || '').trim() || undefined;
     if (!title || cleanUrls.length === 0) {
       toast({ title: 'Заполните название и хотя бы один URL', variant: 'destructive' });
       return;
@@ -111,14 +154,19 @@ export default function GeoPublications() {
       return;
     }
     if (editing) {
-      updateMut.mutate({ id: editing.id, title, urls: cleanUrls, platform, notes });
+      updateMut.mutate({ id: editing.id, title, url: cleanUrls[0], urls: cleanUrls, platform, notes, status });
     } else {
       createMut.mutate({ title, urls: cleanUrls, draft_id, query_id, platform, notes });
     }
   };
 
 
-  const allPubs = pubsQ.data?.publications || [];
+  const allPubs = (pubsQ.data?.publications || []).sort((a, b) => {
+    const aArch = a.status === 'archived' || a.status === 'removed' ? 1 : 0;
+    const bArch = b.status === 'archived' || b.status === 'removed' ? 1 : 0;
+    if (aArch !== bArch) return aArch - bArch;
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+  });
 
   const counts = {
     all: allPubs.length,
@@ -146,10 +194,23 @@ export default function GeoPublications() {
           <h1 className="text-3xl font-bold">Публикации</h1>
           <p className="text-slate-500 mt-1">Опубликованные материалы и проверка попадания в LLM-ответы</p>
         </div>
-        <Button onClick={() => setOpen(true)}>
-          <Icon name="Plus" size={16} className="mr-2" />
-          Добавить публикацию
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            disabled={checkingAll}
+            onClick={() => checkAllMut.mutate()}
+          >
+            {checkingAll ? (
+              <><Icon name="Loader2" size={16} className="mr-2 animate-spin" />Проверка…</>
+            ) : (
+              <><Icon name="ScanSearch" size={16} className="mr-2" />Проверить все</>
+            )}
+          </Button>
+          <Button onClick={() => setOpen(true)}>
+            <Icon name="Plus" size={16} className="mr-2" />
+            Добавить публикацию
+          </Button>
+        </div>
       </div>
 
       <PublicationsStatsAndFilters

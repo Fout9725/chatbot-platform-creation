@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { geoApi, GeoCompetitorGap } from '@/lib/geo/api';
 import { Button } from '@/components/ui/button';
@@ -13,10 +14,13 @@ interface CompetitorGapsDialogProps {
   onAskAI: (extraContext: string) => void;
 }
 
+const GAP_WINDOWS = [7, 14, 30, 90] as const;
+
 export default function CompetitorGapsDialog({ open, onClose, onAskAI }: CompetitorGapsDialogProps) {
+  const [gapDays, setGapDays] = useState<number>(14);
   const q = useQuery({
-    queryKey: ['geo-competitor-gaps'],
-    queryFn: () => geoApi.queries.competitorGaps(14),
+    queryKey: ['geo-competitor-gaps', gapDays],
+    queryFn: () => geoApi.queries.competitorGaps(gapDays),
     enabled: open,
   });
 
@@ -44,7 +48,25 @@ export default function CompetitorGapsDialog({ open, onClose, onAskAI }: Competi
             Где выигрывают конкуренты
           </DialogTitle>
           <DialogDescription>
-            Анализ за последние 14 дней. Запросы, где нейросети упоминают конкурентов чаще или вместо вас.
+            <div className="flex items-center gap-3 flex-wrap">
+              <span>Анализ за последние</span>
+              <div className="flex items-center gap-1">
+                {GAP_WINDOWS.map((d) => (
+                  <button
+                    key={d}
+                    onClick={() => setGapDays(d)}
+                    className={`text-xs px-2 py-0.5 rounded-full border transition ${
+                      gapDays === d
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
+                    }`}
+                  >
+                    {d} дн
+                  </button>
+                ))}
+              </div>
+              <span className="text-slate-400">дней. Запросы, где нейросети упоминают конкурентов чаще или вместо вас.</span>
+            </div>
           </DialogDescription>
         </DialogHeader>
 

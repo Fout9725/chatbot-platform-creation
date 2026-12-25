@@ -6,7 +6,8 @@ import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
-const API_URL = 'https://functions.poehali.dev/a0badc6a-7e0c-48cd-8b5e-a5985f0d8b92';
+import { getApiUrl } from '@/config/api';
+const API_URL = getApiUrl('instagram-workflow');
 const STORAGE_KEY = 'instagram-setup-form';
 
 interface InstagramSetupFormProps {

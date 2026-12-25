@@ -7,6 +7,7 @@ type GeoProjectCtx = {
   currentId: string | null;
   current: GeoProject | null;
   loading: boolean;
+  error: boolean;
   switchProject: (id: string) => void;
   reload: () => Promise<void>;
 };
@@ -18,6 +19,7 @@ export function GeoProjectProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<GeoProject[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(projectStore.get());
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   const reload = useCallback(async () => {
     if (!tokenStore.get()) {
@@ -27,7 +29,7 @@ export function GeoProjectProvider({ children }: { children: ReactNode }) {
     try {
       const r = await geoApi.projects.list();
       setProjects(r.projects);
-      // Если сохранённый проект не найден — берём первый
+      setError(false);
       const saved = projectStore.get();
       const valid = r.projects.find((p) => p.id === saved);
       const next = valid?.id || r.projects[0]?.id || null;
@@ -36,7 +38,7 @@ export function GeoProjectProvider({ children }: { children: ReactNode }) {
         setCurrentId(next);
       }
     } catch {
-      /* молча — пользователь мог быть не авторизован */
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -56,7 +58,7 @@ export function GeoProjectProvider({ children }: { children: ReactNode }) {
   const current = projects.find((p) => p.id === currentId) || null;
 
   return (
-    <Ctx.Provider value={{ projects, currentId, current, loading, switchProject, reload }}>
+    <Ctx.Provider value={{ projects, currentId, current, loading, error, switchProject, reload }}>
       {children}
     </Ctx.Provider>
   );

@@ -123,7 +123,8 @@ LEAD_SENT_TEXT = """✅ Заявка отправлена!
 
 До связи! 👋"""
 
-CHANNEL_LINK = "https://t.me/your_channel"
+import os
+CHANNEL_LINK = os.environ.get('QUALIFIER_CHANNEL_LINK', 'https://t.me/your_channel')
 
 HELP_TEXT = """❓ ПОМОЩЬ
 

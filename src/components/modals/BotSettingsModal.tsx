@@ -5,14 +5,14 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import Icon from '@/components/ui/icon';
 import { useToast } from '@/hooks/use-toast';
 import { getFreeModels, getPaidModels } from '@/config/aiModels';
-import funcUrls from '../../../backend/func2url.json';
+import { getApiUrl } from '@/config/api';
 import BotSettingsConfigTabs from './bot-settings/BotSettingsConfigTabs';
 import BotSettingsKnowledgeTab from './bot-settings/BotSettingsKnowledgeTab';
 import BotSettingsIntegrationsTab from './bot-settings/BotSettingsIntegrationsTab';
 
-const KB_API = funcUrls['knowledge-base'] || '';
-const TG_API = funcUrls['telegram-webhook'] || '';
-const BOTS_API = funcUrls['bots-api'] || '';
+const KB_API = getApiUrl('knowledge-base');
+const TG_API = getApiUrl('telegram-webhook');
+const BOTS_API = getApiUrl('bot-builder');
 
 interface KnowledgeSource {
   id: number;

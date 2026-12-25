@@ -1,4 +1,5 @@
-export const PROMPT_API = 'https://functions.poehali.dev/6b952156-c637-4843-9ac7-f3f8ebe94378';
+import { getApiUrl } from '@/config/api';
+export const PROMPT_API = getApiUrl('prompt-engineer');
 
 export interface ModelInfo {
   id: string;
