@@ -73,7 +73,7 @@ _UA = 'Mozilla/5.0'
 _CTX = ssl.create_default_context()
 _MAX_MSG = 3900       # лимит Telegram 4096 симв., режем с запасом
 _KB_CAP = 6000        # сколько символов базы знаний подмешиваем в промпт
-_HISTORY_LIMIT = 8
+_HISTORY_LIMIT = 20
 _DEFAULT_MODEL = 'openai/gpt-4o-mini'
 # Модели, которые в этом процессе уже отвалились навсегда (например, отозванная у
 # провайдера) — чтобы каждый ответ не начинался с повторного отказа.
@@ -638,6 +638,128 @@ def _history(conn, bot_id, chat_id):
         return []
 
 
+_FACTS_TABLE_READY = False
+
+
+def _ensure_facts_table(conn):
+    global _FACTS_TABLE_READY
+    if _FACTS_TABLE_READY:
+        return
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS bot_user_facts ("
+                "id SERIAL PRIMARY KEY, bot_id INTEGER NOT NULL, user_id TEXT NOT NULL, "
+                "fact TEXT NOT NULL, created_at TIMESTAMP DEFAULT NOW())")
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_bot_user_facts_bot_user "
+                "ON bot_user_facts (bot_id, user_id)")
+        conn.commit()
+        _FACTS_TABLE_READY = True
+    except Exception as e:
+        log.warning('ensure facts table failed: %s', e)
+
+
+def _load_user_facts(conn, bot_id, user_id, limit=25):
+    _ensure_facts_table(conn)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT fact FROM bot_user_facts "
+                "WHERE bot_id = %s AND user_id = %s ORDER BY id DESC LIMIT %s",
+                (bot_id, str(user_id), limit))
+            rows = [r[0] for r in cur.fetchall() if r and r[0]]
+        seen = set()
+        out = []
+        for f in rows:
+            key = f.strip().lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(f.strip())
+        return out[:limit]
+    except Exception as e:
+        log.warning('load user facts failed: %s', e)
+        return []
+
+
+def _save_user_fact(conn, bot_id, user_id, fact):
+    fact = (fact or '').strip()
+    if not fact or len(fact) < 4:
+        return
+    _ensure_facts_table(conn)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM bot_user_facts WHERE bot_id = %s AND user_id = %s "
+                "AND LOWER(fact) = LOWER(%s) LIMIT 1",
+                (bot_id, str(user_id), fact))
+            if cur.fetchone():
+                return
+            cur.execute(
+                "INSERT INTO bot_user_facts (bot_id, user_id, fact) VALUES (%s, %s, %s)",
+                (bot_id, str(user_id), fact[:500]))
+        conn.commit()
+    except Exception as e:
+        log.warning('save user fact failed: %s', e)
+
+
+def _extract_facts_llm(text, reply):
+    try:
+        key = (os.environ.get('AITUNNEL_API_KEY') or '').strip()
+        if not key:
+            return []
+        import json as _json
+        prompt = (
+            "Извлеки из диалога факты о пользователе: имя, предпочтения, важные детали, "
+            "что он просил, что ему понравилось или не понравилось. "
+            "Верни список фактов, по одному на строку, без нумерации и без пояснений. "
+            "Если фактов нет - верни пустую строку.\n\n"
+            "Пользователь: " + str(text) + "\nБот: " + str(reply) + "\n\nФакты:"
+        )
+        payload = {
+            'model': 'gpt-4o-mini',
+            'messages': [{'role': 'user', 'content': prompt}],
+            'temperature': 0.2,
+        }
+        req = urllib.request.Request(
+            'https://api.aitunnel.ru/v1/chat/completions',
+            data=_json.dumps(payload).encode('utf-8'),
+            headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
+                     'User-Agent': 'Mozilla/5.0 (compatible; IntellectProBot/1.0)'})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = _json.loads(r.read().decode('utf-8'))
+        content = ''
+        try:
+            content = (data.get('choices') or [{}])[0].get('message', {}).get('content', '') or ''
+        except Exception:
+            content = ''
+        facts = []
+        for line in content.splitlines():
+            line = line.strip().lstrip('-\u2022*0123456789. ').strip()
+            if line and len(line) >= 4:
+                facts.append(line[:500])
+        return facts[:8]
+    except Exception as e:
+        log.warning('extract facts llm failed: %s', e)
+        return []
+
+
+def _extract_and_store_facts(bot_id, user_id, text, reply):
+    try:
+        facts = _extract_facts_llm(text, reply)
+        if not facts:
+            return
+        conn = _db()
+        try:
+            for f in facts:
+                _save_user_fact(conn, bot_id, user_id, f)
+        finally:
+            conn.close()
+    except Exception as e:
+        log.warning('extract_and_store_facts failed: %s', e)
+
+
 _llm_model_col_ready = False
 
 
@@ -792,7 +914,7 @@ def _files_context(settings):
     return "\n\n".join(parts)
 
 
-def _build_query(bot, settings, history, user_text, knowledge, agent_ctx=None):
+def _build_query(bot, settings, history, user_text, knowledge, agent_ctx=None, facts=None):
     name = (bot.get('name') or 'ИИ-помощник').strip()
     desc = (bot.get('description') or '').strip()
     _profane = bool(isinstance(settings, dict) and settings.get('profanity_mode'))
@@ -845,6 +967,8 @@ def _build_query(bot, settings, history, user_text, knowledge, agent_ctx=None):
             parts.append(f'Назначение бота (из настроек владельца): {purpose}')
     if knowledge:
         parts.append('База знаний бота (используй при ответе):\n' + knowledge[:_KB_CAP])
+    if facts:
+        parts.append('Память о пользователе (факты из прошлых разговоров, учитывай при ответе):\n' + '\n'.join(f'- {f}' for f in facts))
     if isinstance(settings, dict):
         _tools = settings.get('tools')
         if isinstance(_tools, list) and _tools:
@@ -2381,6 +2505,10 @@ def _handle_message(conn, bot, token, proxy, message):
         _fc = _files_context(settings)
         if _fc:
             knowledge = (knowledge + '\n\n' + _fc) if knowledge else _fc
+        _facts = _load_user_facts(conn, bot['id'], chat_id)
+        if _facts:
+            _fblock = 'Память о пользователе (факты из прошлых разговоров):\n' + '\n'.join(f'- {f}' for f in _facts)
+            knowledge = (knowledge + '\n\n' + _fblock) if knowledge else _fblock
         if _is_agent(bot) or _has_tools(settings):
             fop = _agent_file_op(bot, settings, history, text, knowledge, plan)
             if fop is not None:
@@ -2419,6 +2547,12 @@ def _handle_message(conn, bot, token, proxy, message):
         time.sleep(min(delay, 10))
     if _send_text(token, proxy, chat_id, answer):
         _save(conn, bot['id'], chat_id, answer, 'out', llm_model=llm_model)
+        try:
+            import threading as _th
+            _th.Thread(target=_extract_and_store_facts,
+                       args=(bot['id'], chat_id, text, answer), daemon=True).start()
+        except Exception:
+            pass
     if agent_file:
         _send_document(token, proxy, chat_id, agent_file)
         _save(conn, bot['id'], chat_id,
@@ -2501,6 +2635,10 @@ def _web_chat(body):
                 _fc = _files_context(settings)
                 if _fc:
                     knowledge = (knowledge + '\n\n' + _fc) if knowledge else _fc
+                _facts = _load_user_facts(conn, bot['id'], chat_id)
+                if _facts:
+                    _fblock = 'Память о пользователе (факты из прошлых разговоров):\n' + '\n'.join(f'- {f}' for f in _facts)
+                    knowledge = (knowledge + '\n\n' + _fblock) if knowledge else _fblock
                 plan = _owner_plan(conn, bot.get('user_id'))
                 attachments = []
                 for att in (body.get('attachments') or [])[:3]:
@@ -2546,6 +2684,12 @@ def _web_chat(body):
             answer = _output_guard(answer or ('Извините, не получилось сформировать ответ. '
                                             'Попробуйте ещё раз чуть позже.'))
             _save(conn, bot['id'], chat_id, answer, 'out', llm_model=llm_model)
+            try:
+                import threading as _th
+                _th.Thread(target=_extract_and_store_facts,
+                           args=(bot['id'], chat_id, text, answer), daemon=True).start()
+            except Exception:
+                pass
             payload = {'ok': True, 'reply': answer}
             if agent_file:
                 payload['file'] = agent_file
