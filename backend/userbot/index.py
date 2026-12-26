@@ -2587,11 +2587,13 @@ def _web_tts(body):
         if not key:
             return _resp(200, {'ok': False, 'error': 'Озвучка не настроена'})
         model = (os.environ.get('BOT_TTS_MODEL') or 'gpt-4o-mini-tts').strip()
-        voice = (os.environ.get('BOT_TTS_VOICE') or 'nova').strip()
+        voice = (os.environ.get('BOT_TTS_VOICE') or 'cedar').strip()
         fmt = 'wav' if str(body.get('format') or '').lower() == 'wav' else 'mp3'
         payload = {'model': model, 'input': text, 'voice': voice, 'response_format': fmt}
         if model.startswith('gpt-4o-mini-tts'):
-            payload['instructions'] = 'Говори спокойно, дружелюбно и разборчиво на русском языке.'
+            payload['instructions'] = ('Говори на русском языке естественно и плавно, как живой человек. '
+                                       'Используй нормальную интонацию и паузы между предложениями. '
+                                       'Не читай по буквам и не растягивай слова.')
         req = urllib.request.Request(
             _TTS_URL, data=json.dumps(payload).encode('utf-8'),
             headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',

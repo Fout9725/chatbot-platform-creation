@@ -32,12 +32,12 @@ const splitForSpeech = (t: string): string[] => {
   const out: string[] = [];
   let cur = '';
     for (const part of t.match(/[^.!?…]+[.!?…]*\s*/g) || [t]) {
-    if (part.length > 450) {
+    if (part.length > 1000) {
       if (cur.trim()) { out.push(cur.trim()); cur = ''; }
-      for (let i = 0; i < part.length; i += 450) out.push(part.slice(i, i + 450).trim());
+      for (let i = 0; i < part.length; i += 1000) out.push(part.slice(i, i + 1000).trim());
       continue;
     }
-    if (cur.length + part.length > 450 && cur.trim()) { out.push(cur.trim()); cur = ''; }
+    if (cur.length + part.length > 1000 && cur.trim()) { out.push(cur.trim()); cur = ''; }
     cur += part;
   }
   if (cur.trim()) out.push(cur.trim());
@@ -114,7 +114,10 @@ export default function BotApp() {
   const [updateOpen, setUpdateOpen] = useState(false);
   const [sessions, setSessions] = useState<{ id: string; title: string; createdAt: number; messages: Msg[] }[]>([]);
   const [voiceMode, setVoiceMode] = useState(false);
+  const voiceModeRef = useRef(false);
   const [voiceState, setVoiceState] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle');
+  const listenTimerRef = useRef<any>(null);
+  const listenTimedOutRef = useRef(false);
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceError, setVoiceError] = useState('');
   const [voiceReply, setVoiceReply] = useState('');
@@ -316,7 +319,11 @@ export default function BotApp() {
     try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
   };
 
-  useEffect(() => () => { stopSpeaking(); }, []);
+  useEffect(() => () => { clearListenTimer(); stopSpeaking(); }, []);
+  useEffect(() => { voiceModeRef.current = voiceMode; }, [voiceMode]);
+  const clearListenTimer = () => {
+    if (listenTimerRef.current) { clearTimeout(listenTimerRef.current); listenTimerRef.current = null; }
+  };
 
   /** Диагностика с телефона в лог сервера. */
   const logClient = (kind: string, extra: Record<string, any> = {}) => {
@@ -450,7 +457,10 @@ export default function BotApp() {
           }
           if (!played) throw lastErr || new Error('звук не воспроизводится');
         }
-        if (ttsRunRef.current === runId) setVoiceState('idle');
+        if (ttsRunRef.current === runId) {
+          setVoiceState('idle');
+          if (voiceModeRef.current) setTimeout(() => { if (voiceModeRef.current) void startListening(); }, 80);
+        }
       } catch (e: any) {
         if (ttsRunRef.current !== runId) return;
         const msg = String(e?.message || e?.name || e || '');
@@ -466,6 +476,8 @@ export default function BotApp() {
     setVoiceReply('');
     lastHeardRef.current = '';
     finalSentRef.current = false;
+    listenTimedOutRef.current = false;
+    clearListenTimer();
     const { NSR } = nativeVoice();
     if (NSR) {
       setVoiceState('listening');
@@ -485,6 +497,7 @@ export default function BotApp() {
           }
         } catch { /* проверка необязательна */ }
         const res = await NSR.start({ language: 'ru-RU', maxResults: 1, partialResults: false, popup: true, prompt: 'Скажите сообщение' });
+        if (listenTimedOutRef.current) { setVoiceState('idle'); return; }
         const text = String(res?.matches?.[0] || '').trim();
         if (text) {
           finalSentRef.current = true;
@@ -521,7 +534,14 @@ export default function BotApp() {
     rec.lang = 'ru-RU';
     rec.interimResults = true;
     rec.continuous = false;
-    rec.onstart = () => { setVoiceState('listening'); };
+    const armTimer = () => {
+      clearListenTimer();
+      listenTimerRef.current = setTimeout(() => {
+        listenTimedOutRef.current = true;
+        try { rec.stop(); } catch { /* noop */ }
+      }, 2000);
+    };
+    rec.onstart = () => { setVoiceState('listening'); armTimer(); };
     rec.onresult = (e: any) => {
       let final = '';
       let interim = '';
@@ -532,7 +552,10 @@ export default function BotApp() {
       }
       lastHeardRef.current = (final || interim).trim();
       setVoiceTranscript(lastHeardRef.current);
+      clearListenTimer();
+      armTimer();
       if (final && !finalSentRef.current) {
+        clearListenTimer();
         finalSentRef.current = true;
         try { rec.stop(); } catch { /* noop */ }
         setVoiceState('thinking');
@@ -552,7 +575,12 @@ export default function BotApp() {
       voiceFail(map[code] || ('Ошибка распознавания: ' + (code || 'неизвестно')));
     };
     rec.onend = () => {
+      clearListenTimer();
       setVoiceState(prev => (prev === 'listening' ? 'idle' : prev));
+      if (listenTimedOutRef.current) {
+        listenTimedOutRef.current = false;
+        return;
+      }
       // Браузер иногда не присылает финальный результат — отправляем то, что услышали.
       const heard = lastHeardRef.current.trim();
       if (!finalSentRef.current && heard) {
@@ -564,12 +592,14 @@ export default function BotApp() {
     recognitionRef.current = rec;
     try {
       rec.start();
+      armTimer();
     } catch (e: any) {
       voiceFail('Не удалось запустить распознавание: ' + String(e?.message || e || ''));
     }
   };
 
   const stopVoice = () => {
+    clearListenTimer();
     const { NSR } = nativeVoice();
     try { NSR?.stop?.(); } catch { /* noop */ }
     try { recognitionRef.current?.abort?.(); } catch { /* noop */ }
