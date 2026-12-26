@@ -2613,6 +2613,7 @@ def _web_tts(body):
         if not raw or (ctype and 'audio' not in ctype and 'mpeg' not in ctype and 'octet-stream' not in ctype):
             log.error('web_tts bad response ctype=%s len=%s: %s', ctype, len(raw), raw[:200])
             return _resp(200, {'ok': False, 'error': 'Сервис озвучки вернул ошибку'})
+        log.info('web_tts ok bot=%s chars=%s mp3=%s', bot_id, len(text), len(raw))
         return _resp(200, {'ok': True, 'audio': base64.b64encode(raw).decode('ascii'),
                            'mime': 'audio/mpeg', 'chars': len(text)})
     except Exception as e:

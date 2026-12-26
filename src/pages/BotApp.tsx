@@ -277,12 +277,37 @@ export default function BotApp() {
     setVoiceState('idle');
   };
 
+  /** Один постоянный аудиоплеер: его «разблокируем» первым касанием, чтобы
+   *  звук играл и в приложении (WebView), где автозапуск звука ограничен. */
+  const getAudioEl = () => {
+    if (!ttsAudioRef.current) {
+      const a = new Audio();
+      a.preload = 'auto';
+      ttsAudioRef.current = a;
+    }
+    return ttsAudioRef.current;
+  };
+
+  const unlockAudio = () => {
+    try {
+      const a = getAudioEl();
+      if (!a.src) {
+        a.muted = true;
+        a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+        a.play().then(() => {
+          if (a.src.startsWith('data:audio/wav')) { try { a.pause(); } catch { /* noop */ } }
+          a.muted = false;
+        }).catch(() => { a.muted = false; });
+      }
+    } catch { /* noop */ }
+  };
+
   const stopSpeaking = () => {
     ttsRunRef.current += 1;
     const a = ttsAudioRef.current;
     if (a) {
-      try { a.pause(); } catch { /* noop */ }
-      ttsAudioRef.current = null;
+      try { a.onended = null; a.onerror = null; a.pause(); } catch { /* noop */ }
+      try { a.removeAttribute('src'); a.load(); } catch { /* noop */ }
     }
     if (ttsUrlRef.current) {
       try { URL.revokeObjectURL(ttsUrlRef.current); } catch { /* noop */ }
@@ -293,8 +318,8 @@ export default function BotApp() {
 
   useEffect(() => () => { stopSpeaking(); }, []);
 
-  /** Запрос озвучки к нашему серверу: возвращает mp3-файл. */
-  const requestSpeech = async (text: string): Promise<Blob> => {
+  /** Запрос озвучки к нашему серверу: возвращает mp3 в base64. */
+  const requestSpeech = async (text: string): Promise<string> => {
     const res = await fetch(USERBOT_API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -310,18 +335,31 @@ export default function BotApp() {
     if (!res.ok || !data?.ok || !data?.audio) {
       throw new Error(String(data?.error || `сервер ответил ${res.status}`));
     }
-    const bin = atob(String(data.audio));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: String(data.mime || 'audio/mpeg') });
+    return String(data.audio);
   };
 
+  /** Проигрывает один источник звука; ошибка запуска/декодирования → reject. */
+  const playAudio = (src: string) => new Promise<void>((resolve, reject) => {
+    const a = getAudioEl();
+    a.onended = null;
+    a.onerror = null;
+    a.onended = () => { resolve(); };
+    a.onerror = () => { reject(new Error('звук не декодируется устройством')); };
+    a.src = src;
+    try { a.load(); } catch { /* noop */ }
+    a.play().then(() => undefined).catch((e: any) => {
+      reject(new Error(String(e?.name || e?.message || e || 'запуск звука запрещён')));
+    });
+  });
+
   /** Запасной вариант: голос браузера или устройства, если серверная озвучка
-   *  не сработала (например, нет интернета). */
+   *  не сработала. В WebView синтеза речи обычно нет — тогда показываем текст ошибки. */
   const speakWeb = (text: string, reason: string) => {
     const hint = 'Озвучка не сработала' + (reason ? `: ${reason}` : '') + '. Проверьте интернет и попробуйте ещё раз.';
     try {
-      if (!('speechSynthesis' in window)) {
+      const synth = window.speechSynthesis;
+      const voices = synth?.getVoices?.() || [];
+      if (!synth || typeof SpeechSynthesisUtterance === 'undefined' || voices.length === 0) {
         setVoiceState('idle');
         setVoiceError(hint);
         return;
@@ -331,9 +369,12 @@ export default function BotApp() {
       u.volume = 1;
       u.onstart = () => setVoiceState('speaking');
       u.onend = () => setVoiceState('idle');
-      u.onerror = () => { setVoiceState('idle'); setVoiceError(hint); };
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(u);
+      u.onerror = (ev: any) => {
+        setVoiceState('idle');
+        setVoiceError(hint + (ev?.error ? ` (${ev.error})` : ''));
+      };
+      synth.cancel();
+      synth.speak(u);
     } catch {
       setVoiceState('idle');
       setVoiceError(hint);
@@ -353,33 +394,37 @@ export default function BotApp() {
       try {
         for (const chunk of chunks) {
           if (ttsRunRef.current !== runId) return;
-          const blob = await requestSpeech(chunk);
+          const b64 = await requestSpeech(chunk);
           if (ttsRunRef.current !== runId) return;
-          const url = URL.createObjectURL(blob);
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
           ttsUrlRef.current = url;
-          const audio = new Audio(url);
-          audio.preload = 'auto';
-          ttsAudioRef.current = audio;
-          await new Promise<void>((resolve, reject) => {
-            audio.onended = () => resolve();
-            audio.onerror = () => resolve();
-            audio.play().then(() => undefined).catch(reject);
-          });
-          if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
+          try {
+            await playAudio(url);
+          } catch (err1: any) {
+            if (ttsRunRef.current !== runId) return;
+            // Второй способ: data URL (в части WebView blob-ссылки не играют)
+            await playAudio('data:audio/mpeg;base64,' + b64);
+          }
           if (ttsUrlRef.current === url) {
             URL.revokeObjectURL(url);
             ttsUrlRef.current = '';
           }
+          if (ttsRunRef.current !== runId) return;
         }
         if (ttsRunRef.current === runId) setVoiceState('idle');
       } catch (e: any) {
         if (ttsRunRef.current !== runId) return;
-        speakWeb(text, String(e?.message || e || ''));
+        const msg = String(e?.message || e?.name || e || '');
+        speakWeb(text, msg);
       }
     })();
   };
 
   const startListening = async () => {
+    unlockAudio();
     setVoiceError('');
     setVoiceTranscript('');
     setVoiceReply('');
@@ -500,7 +545,7 @@ export default function BotApp() {
 
   const toggleVoice = () => {
     if (voiceMode) { stopVoice(); setVoiceMode(false); }
-    else { setVoiceMode(true); setVoiceError(''); }
+    else { unlockAudio(); setVoiceMode(true); setVoiceError(''); }
   };
 
   const goBack = () => {
