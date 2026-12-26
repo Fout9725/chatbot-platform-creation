@@ -15,6 +15,35 @@ const MAX_BYTES = 8 * 1024 * 1024;
 // LLM присылает markdown-заголовки «# Текст» — показываем без #
 const cleanMd = (t: string) => t.split('\n').map(l => l.replace(/^#{1,6}\s+/, '')).join('\n');
 
+/** Текст ответа без markdown-разметки и ссылок — для озвучки. */
+const cleanForSpeech = (t: string) => cleanMd(t)
+  .replace(/```[\s\S]*?```/g, ' ')
+  .replace(/`([^`]*)`/g, '$1')
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  .replace(/https?:\/\/\S+/g, ' ')
+  .replace(/[*_~|>#]+/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+/** Делит текст на куски до ~900 символов по границам предложений. */
+const splitForSpeech = (t: string): string[] => {
+  if (!t) return [];
+  const out: string[] = [];
+  let cur = '';
+  for (const part of t.match(/[^.!?…]+[.!?…]*\s*/g) || [t]) {
+    if (part.length > 900) {
+      if (cur.trim()) { out.push(cur.trim()); cur = ''; }
+      for (let i = 0; i < part.length; i += 900) out.push(part.slice(i, i + 900).trim());
+      continue;
+    }
+    if (cur.length + part.length > 900 && cur.trim()) { out.push(cur.trim()); cur = ''; }
+    cur += part;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out.filter(Boolean);
+};
+
 /** Разбирает ссылку на бота, путь /bot-app/<id>/<токен> или просто ID. */
 function parseBotLink(raw: string): { id: string; token?: string } | null {
   const s = (raw || '').trim();
@@ -92,6 +121,9 @@ export default function BotApp() {
   const lastHeardRef = useRef('');
   const finalSentRef = useRef(false);
   const recognitionRef = useRef<any>(null);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsUrlRef = useRef('');
+  const ttsRunRef = useRef(0);
   const installEvent = useRef<{ prompt: () => Promise<void> } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -209,9 +241,9 @@ export default function BotApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
 
-  /** Нативные плагины Capacitor. Страница открыта с сайта (server.url), а не из
-   *  пакета приложения, поэтому @capacitor/core здесь нет. Мост даёт только
-   *  Capacitor.nativePromise(плагин, метод, параметры) — через него и вызываем. */
+  /** Нативный плагин распознавания речи Capacitor. Страница открыта с сайта
+   *  (server.url), а не из пакета приложения, поэтому @capacitor/core здесь нет.
+   *  Мост даёт только Capacitor.nativePromise(плагин, метод, параметры). */
   const nativeVoice = () => {
     const Cap = (window as any).Capacitor;
     const native = !!Cap && (
@@ -219,7 +251,7 @@ export default function BotApp() {
       || Cap.getPlatform?.() === 'android'
       || Cap.getPlatform?.() === 'ios'
     );
-    if (!native) return { NSR: null as any, TTS: null as any };
+    if (!native) return { NSR: null as any };
     const plugin = (name: string) => {
       if (Cap.Plugins?.[name]) return Cap.Plugins[name];
       const call = (method: string, options?: any) => {
@@ -235,11 +267,9 @@ export default function BotApp() {
         checkPermissions: () => call('checkPermissions'),
         requestPermissions: () => call('requestPermissions'),
         removeAllListeners: () => Promise.resolve(),
-        speak: (o?: any) => call('speak', o),
-        openInstall: () => call('openInstall'),
       };
     };
-    return { NSR: plugin('SpeechRecognition'), TTS: plugin('TextToSpeech') };
+    return { NSR: plugin('SpeechRecognition') };
   };
 
   const voiceFail = (msg: string) => {
@@ -247,11 +277,53 @@ export default function BotApp() {
     setVoiceState('idle');
   };
 
-  const speakWeb = (text: string) => {
+  const stopSpeaking = () => {
+    ttsRunRef.current += 1;
+    const a = ttsAudioRef.current;
+    if (a) {
+      try { a.pause(); } catch { /* noop */ }
+      ttsAudioRef.current = null;
+    }
+    if (ttsUrlRef.current) {
+      try { URL.revokeObjectURL(ttsUrlRef.current); } catch { /* noop */ }
+      ttsUrlRef.current = '';
+    }
+    try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
+  };
+
+  useEffect(() => () => { stopSpeaking(); }, []);
+
+  /** Запрос озвучки к нашему серверу: возвращает mp3-файл. */
+  const requestSpeech = async (text: string): Promise<Blob> => {
+    const res = await fetch(USERBOT_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'tts',
+        bot_id: botId,
+        text,
+        token: botToken || undefined,
+        password: passwordSaved ? password : undefined,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok || !data?.audio) {
+      throw new Error(String(data?.error || `сервер ответил ${res.status}`));
+    }
+    const bin = atob(String(data.audio));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: String(data.mime || 'audio/mpeg') });
+  };
+
+  /** Запасной вариант: голос браузера или устройства, если серверная озвучка
+   *  не сработала (например, нет интернета). */
+  const speakWeb = (text: string, reason: string) => {
+    const hint = 'Озвучка не сработала' + (reason ? `: ${reason}` : '') + '. Проверьте интернет и попробуйте ещё раз.';
     try {
       if (!('speechSynthesis' in window)) {
-        setVoiceError('В этом браузере нет озвучки. Откройте чат в Chrome, Яндекс Браузере или в приложении «ИнтеллектПро Бот».');
         setVoiceState('idle');
+        setVoiceError(hint);
         return;
       }
       const u = new SpeechSynthesisUtterance(text);
@@ -259,43 +331,52 @@ export default function BotApp() {
       u.volume = 1;
       u.onstart = () => setVoiceState('speaking');
       u.onend = () => setVoiceState('idle');
-      u.onerror = () => setVoiceState('idle');
+      u.onerror = () => { setVoiceState('idle'); setVoiceError(hint); };
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(u);
     } catch {
       setVoiceState('idle');
+      setVoiceError(hint);
     }
   };
 
+  /** Озвучка ответа: синтез на нашем сервере, звук играет сам чат.
+   *  Синтез речи (Google TTS) в настройках телефона не нужен. */
   const speak = (text: string) => {
-    const { TTS } = nativeVoice();
-    if (!TTS) { speakWeb(text); return; }
+    stopSpeaking();
+    const runId = ttsRunRef.current;
+    const chunks = splitForSpeech(cleanForSpeech(text));
+    if (!chunks.length) { setVoiceState('idle'); return; }
+    setVoiceError('');
     setVoiceState('speaking');
-    const run = (lang: string) => Promise.resolve(TTS.speak({ text, lang, rate: 1.0, pitch: 1.0, volume: 1.0 }));
-    const onFail = (e: any) => {
-      const m = String(e?.message || e || '');
-      if (/not supported/i.test(m)) {
-        setVoiceState('idle');
-        setVoiceError('На телефоне не установлен русский голос. Включите «Синтез речи» (Google TTS) и русский язык в настройках телефона.');
-        return;
-      }
-      if (/not yet initialized|not available/i.test(m)) {
-        // движок озвучки запускается с задержкой — пробуем ещё раз
-        setTimeout(() => {
-          run('ru-RU').then(() => setVoiceState('idle')).catch(() => {
-            setVoiceState('idle');
-            setVoiceError('Системная озвучка не запустилась. Включите «Синтез речи» (Google TTS) в настройках телефона.');
+    void (async () => {
+      try {
+        for (const chunk of chunks) {
+          if (ttsRunRef.current !== runId) return;
+          const blob = await requestSpeech(chunk);
+          if (ttsRunRef.current !== runId) return;
+          const url = URL.createObjectURL(blob);
+          ttsUrlRef.current = url;
+          const audio = new Audio(url);
+          audio.preload = 'auto';
+          ttsAudioRef.current = audio;
+          await new Promise<void>((resolve, reject) => {
+            audio.onended = () => resolve();
+            audio.onerror = () => resolve();
+            audio.play().then(() => undefined).catch(reject);
           });
-        }, 1200);
-        return;
+          if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
+          if (ttsUrlRef.current === url) {
+            URL.revokeObjectURL(url);
+            ttsUrlRef.current = '';
+          }
+        }
+        if (ttsRunRef.current === runId) setVoiceState('idle');
+      } catch (e: any) {
+        if (ttsRunRef.current !== runId) return;
+        speakWeb(text, String(e?.message || e || ''));
       }
-      setVoiceState('idle');
-      setVoiceError('Системная озвучка не сработала: ' + (m || 'неизвестная ошибка'));
-    };
-    run('ru-RU')
-      .catch((e: any) => (/not supported/i.test(String(e?.message || e)) ? run('ru') : Promise.reject(e)))
-      .then(() => setVoiceState('idle'))
-      .catch(onFail);
+    })();
   };
 
   const startListening = async () => {
@@ -408,11 +489,10 @@ export default function BotApp() {
   };
 
   const stopVoice = () => {
-    const { NSR, TTS } = nativeVoice();
+    const { NSR } = nativeVoice();
     try { NSR?.stop?.(); } catch { /* noop */ }
     try { recognitionRef.current?.abort?.(); } catch { /* noop */ }
-    try { TTS?.stop?.(); } catch { /* noop */ }
-    try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
+    stopSpeaking();
     setVoiceState('idle');
     setVoiceTranscript('');
     setVoiceError('');
