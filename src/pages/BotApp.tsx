@@ -31,13 +31,13 @@ const splitForSpeech = (t: string): string[] => {
   if (!t) return [];
   const out: string[] = [];
   let cur = '';
-  for (const part of t.match(/[^.!?…]+[.!?…]*\s*/g) || [t]) {
-    if (part.length > 900) {
+    for (const part of t.match(/[^.!?…]+[.!?…]*\s*/g) || [t]) {
+    if (part.length > 450) {
       if (cur.trim()) { out.push(cur.trim()); cur = ''; }
-      for (let i = 0; i < part.length; i += 900) out.push(part.slice(i, i + 900).trim());
+      for (let i = 0; i < part.length; i += 450) out.push(part.slice(i, i + 450).trim());
       continue;
     }
-    if (cur.length + part.length > 900 && cur.trim()) { out.push(cur.trim()); cur = ''; }
+    if (cur.length + part.length > 450 && cur.trim()) { out.push(cur.trim()); cur = ''; }
     cur += part;
   }
   if (cur.trim()) out.push(cur.trim());
@@ -318,8 +318,19 @@ export default function BotApp() {
 
   useEffect(() => () => { stopSpeaking(); }, []);
 
-  /** Запрос озвучки к нашему серверу: возвращает mp3 в base64. */
-  const requestSpeech = async (text: string): Promise<string> => {
+  /** Диагностика с телефона в лог сервера. */
+  const logClient = (kind: string, extra: Record<string, any> = {}) => {
+    try {
+      void fetch(USERBOT_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'client_log', kind, bot_id: botId, ...extra }),
+      }).catch(() => { /* noop */ });
+    } catch { /* noop */ }
+  };
+
+  /** Запрос озвучки к нашему серверу: возвращает файл в base64. */
+  const requestSpeech = async (text: string, format: 'mp3' | 'wav' = 'mp3'): Promise<string> => {
     const res = await fetch(USERBOT_API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -327,6 +338,7 @@ export default function BotApp() {
         action: 'tts',
         bot_id: botId,
         text,
+        format,
         token: botToken || undefined,
         password: passwordSaved ? password : undefined,
       }),
@@ -344,11 +356,17 @@ export default function BotApp() {
     a.onended = null;
     a.onerror = null;
     a.onended = () => { resolve(); };
-    a.onerror = () => { reject(new Error('звук не декодируется устройством')); };
+    a.onerror = () => {
+      const err: any = new Error('звук не декодируется устройством');
+      err.detail = { code: a.error?.code, errMsg: String(a.error?.message || '').slice(0, 120) };
+      reject(err);
+    };
     a.src = src;
     try { a.load(); } catch { /* noop */ }
     a.play().then(() => undefined).catch((e: any) => {
-      reject(new Error(String(e?.name || e?.message || e || 'запуск звука запрещён')));
+      const err: any = new Error(String(e?.name || e?.message || e || 'запуск звука запрещён'));
+      err.detail = { name: String(e?.name || '') };
+      reject(err);
     });
   });
 
@@ -394,25 +412,43 @@ export default function BotApp() {
       try {
         for (const chunk of chunks) {
           if (ttsRunRef.current !== runId) return;
-          const b64 = await requestSpeech(chunk);
-          if (ttsRunRef.current !== runId) return;
-          const bin = atob(b64);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
-          ttsUrlRef.current = url;
-          try {
-            await playAudio(url);
-          } catch (err1: any) {
+          let played = false;
+          let lastErr: any = null;
+          // Сначала mp3 (лёгкий), затем wav (PCM) — его декодирует любой WebView.
+          for (const att of [{ fmt: 'mp3' as const, mime: 'audio/mpeg' }, { fmt: 'wav' as const, mime: 'audio/wav' }]) {
             if (ttsRunRef.current !== runId) return;
-            // Второй способ: data URL (в части WebView blob-ссылки не играют)
-            await playAudio('data:audio/mpeg;base64,' + b64);
+            const b64 = await requestSpeech(chunk, att.fmt);
+            if (ttsRunRef.current !== runId) return;
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const url = URL.createObjectURL(new Blob([bytes], { type: att.mime }));
+            ttsUrlRef.current = url;
+            try {
+              await playAudio(url);
+              played = true;
+              logClient('tts_ok', { fmt: att.fmt, step: 'blob' });
+            } catch (err1: any) {
+              logClient('tts_play_error', { fmt: att.fmt, step: 'blob', ...(err1?.detail || {}), msg: String(err1?.message || err1).slice(0, 180) });
+              if (ttsRunRef.current !== runId) return;
+              try {
+                // Второй способ: data URL (в части WebView blob-ссылки не играют)
+                await playAudio('data:' + att.mime + ';base64,' + b64);
+                played = true;
+                logClient('tts_ok', { fmt: att.fmt, step: 'data' });
+              } catch (err2: any) {
+                logClient('tts_play_error', { fmt: att.fmt, step: 'data', ...(err2?.detail || {}), msg: String(err2?.message || err2).slice(0, 180) });
+                lastErr = err2;
+              }
+            }
+            if (ttsUrlRef.current === url) {
+              URL.revokeObjectURL(url);
+              ttsUrlRef.current = '';
+            }
+            if (played) break;
+            if (ttsRunRef.current !== runId) return;
           }
-          if (ttsUrlRef.current === url) {
-            URL.revokeObjectURL(url);
-            ttsUrlRef.current = '';
-          }
-          if (ttsRunRef.current !== runId) return;
+          if (!played) throw lastErr || new Error('звук не воспроизводится');
         }
         if (ttsRunRef.current === runId) setVoiceState('idle');
       } catch (e: any) {

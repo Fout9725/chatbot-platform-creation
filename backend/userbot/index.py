@@ -2588,7 +2588,8 @@ def _web_tts(body):
             return _resp(200, {'ok': False, 'error': 'Озвучка не настроена'})
         model = (os.environ.get('BOT_TTS_MODEL') or 'gpt-4o-mini-tts').strip()
         voice = (os.environ.get('BOT_TTS_VOICE') or 'nova').strip()
-        payload = {'model': model, 'input': text, 'voice': voice, 'response_format': 'mp3'}
+        fmt = 'wav' if str(body.get('format') or '').lower() == 'wav' else 'mp3'
+        payload = {'model': model, 'input': text, 'voice': voice, 'response_format': fmt}
         if model.startswith('gpt-4o-mini-tts'):
             payload['instructions'] = 'Говори спокойно, дружелюбно и разборчиво на русском языке.'
         req = urllib.request.Request(
@@ -2615,10 +2616,21 @@ def _web_tts(body):
             return _resp(200, {'ok': False, 'error': 'Сервис озвучки вернул ошибку'})
         log.info('web_tts ok bot=%s chars=%s mp3=%s', bot_id, len(text), len(raw))
         return _resp(200, {'ok': True, 'audio': base64.b64encode(raw).decode('ascii'),
-                           'mime': 'audio/mpeg', 'chars': len(text)})
+                           'mime': ('audio/wav' if fmt == 'wav' else 'audio/mpeg'),
+                           'format': fmt, 'chars': len(text)})
     except Exception as e:
         log.error('web_tts fatal: %s', e)
         return _resp(200, {'ok': False, 'error': 'Внутренняя ошибка'})
+
+
+def _client_log(body):
+    """Диагностика с клиента (ошибки воспроизведения озвучки) -> userbot.log."""
+    try:
+        data = {k: v for k, v in (body or {}).items() if k not in ('action', 'token', 'password')}
+        log.info('client_log %s', json.dumps(data, ensure_ascii=False, default=str)[:1500])
+    except Exception:
+        pass
+    return _resp(200, {'ok': True})
 
 
 def handler(event, context):
@@ -2674,6 +2686,8 @@ def handler(event, context):
             _ftok = ((_early_body.get('k') if isinstance(_early_body, dict) else '')
                      or (_query.get('k') or ''))
             return _agent_file_download(_fid, _fname, _ftok)
+        if isinstance(_early_body, dict) and _early_body.get('action') == 'client_log':
+            return _client_log(_early_body)
         if isinstance(_early_body, dict) and _early_body.get('action') == 'tts':
             return _web_tts(_early_body)
         if isinstance(_early_body, dict) and _early_body.get('action') == 'web_chat':
